@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshEnvironmentState()
-        viewModel.startScreencastService()
+        viewModel.refreshConnectedDisplaySnapshot()
     }
 
     private fun requestNotificationPermissionIfNeeded() {

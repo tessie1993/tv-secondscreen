@@ -1,5 +1,6 @@
 package com.samsungsecondscreen.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,12 +37,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -73,8 +74,17 @@ import com.samsungsecondscreen.ui.MainUiState
 import com.samsungsecondscreen.ui.theme.AmberWarn
 import com.samsungsecondscreen.ui.theme.ElectricBlue
 import com.samsungsecondscreen.ui.theme.EmeraldLive
+import com.samsungsecondscreen.ui.theme.HairlineBorder
+import com.samsungsecondscreen.ui.theme.LuminousStatusDot
+import com.samsungsecondscreen.ui.theme.ObsidianBg
+import com.samsungsecondscreen.ui.theme.PremiumGlassCard
+import com.samsungsecondscreen.ui.theme.PremiumGradientButton
 import com.samsungsecondscreen.ui.theme.SkyAccent
+import com.samsungsecondscreen.ui.theme.SlateSurface
+import com.samsungsecondscreen.ui.theme.SlateSurfaceElevated
 import com.samsungsecondscreen.ui.theme.SlateSurfaceHigh
+import com.samsungsecondscreen.ui.theme.TextPrimary
+import com.samsungsecondscreen.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -109,22 +119,19 @@ fun ExtendWorkspaceTab(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. TV Display Connection Status Pill + Quick Cast CTA
+        // 1. Live TV Display Telemetry Pill
         item(key = "tv_connection_status", contentType = "status_card") {
             val statusColor = if (ds.isWirelessDisplayConnected) EmeraldLive else AmberWarn
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            PremiumGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 18.dp,
+                accentBorderColor = statusColor,
+                contentPadding = 14.dp
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -132,12 +139,7 @@ fun ExtendWorkspaceTab(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .clip(CircleShape)
-                                .background(statusColor)
-                        )
+                        LuminousStatusDot(color = statusColor, size = 9.dp)
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
@@ -148,6 +150,7 @@ fun ExtendWorkspaceTab(
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -155,7 +158,7 @@ fun ExtendWorkspaceTab(
                                 text = ds.connectedDisplayInfo
                                     ?: "Connect via Smart View / Wireless Cast to place real apps on TV",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = TextSecondary
                             )
                         }
                     }
@@ -163,6 +166,7 @@ fun ExtendWorkspaceTab(
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
                             onClick = onOpenWirelessCastSettings,
+                            shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -174,313 +178,398 @@ fun ExtendWorkspaceTab(
             }
         }
 
-        // 2. Multi-App Side-by-Side Split Selector (1 / 2 / 3 Apps)
+        // 2. Multi-App Side-by-Side Workspace Inside a Miniature Samsung 7 TV Frame
         item(key = "split_selector", contentType = "split_selector_card") {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+            PremiumGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentBorderColor = ElectricBlue,
+                contentPadding = 16.dp
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Side-by-Side Apps on TV",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = when (ds.splitCount) {
-                            1 -> "1 App Fullscreen (${splitBounds[0].resolutionLabel()})"
-                            2 -> "2 Apps Split Screen (${splitBounds[0].resolutionLabel()} each)"
-                            else -> "3 Apps Side-by-Side Portrait (${splitBounds[0].resolutionLabel()} each)"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SkyAccent
-                    )
-                    Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "MULTI-APP TV WORKSPACE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SkyAccent
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Side-by-Side Apps on TV",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = when (ds.splitCount) {
+                        1 -> "1 App Fullscreen (${splitBounds[0].resolutionLabel()})"
+                        2 -> "2 Apps Split Screen (${splitBounds[0].resolutionLabel()} each)"
+                        else -> "3 Apps Side-by-Side Portrait (${splitBounds[0].resolutionLabel()} each)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SkyAccent
+                )
+                Spacer(Modifier.height(12.dp))
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SPLIT_COUNT_OPTIONS.forEach { (count, label) ->
-                            FilterChip(
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SPLIT_COUNT_OPTIONS.forEach { (count, label) ->
+                        FilterChip(
+                            selected = ds.splitCount == count,
+                            onClick = { onSetSplitCount(count) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ElectricBlue.copy(alpha = 0.28f),
+                                selectedLabelColor = TextPrimary,
+                                containerColor = SlateSurface,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
                                 selected = ds.splitCount == count,
-                                onClick = { onSetSplitCount(count) },
-                                label = { Text(label) }
-                            )
-                        }
+                                borderColor = HairlineBorder,
+                                selectedBorderColor = SkyAccent.copy(alpha = 0.7f)
+                            ),
+                            label = { Text(label, fontWeight = FontWeight.Medium) }
+                        )
                     }
+                }
 
-                    Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(14.dp))
 
-                    // Visual Side-by-Side Preview Bar of Assigned Apps
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Sleek Brushed-Dark Samsung 7 TV Bezel Preview Frame
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF0A1020), ObsidianBg)
+                                )
+                            )
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(Color(0xFF475569), Color(0xFF1E293B))
+                                ),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(8.dp)
                     ) {
-                        for (slotIdx in 0 until ds.splitCount) {
-                            val app = ds.slotApps.getOrNull(slotIdx)
-                            val bounds = splitBounds[slotIdx]
-                            Surface(
-                                color = SlateSurfaceHigh,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (app != null) ElectricBlue.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    .clickable {
-                                        if (state.installedApps.isEmpty()) onRefreshApps()
-                                        pickingForSlot = slotIdx
-                                    }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "Screen ${slotIdx + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SkyAccent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    if (app != null) {
-                                        AppIconBox(
-                                            context = context,
-                                            packageName = app.packageName,
-                                            modifier = Modifier.size(40.dp)
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = app.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    } else {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surface,
-                                            shape = CircleShape,
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Add, contentDescription = "Pick App", tint = SkyAccent)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (slotIdx in 0 until ds.splitCount) {
+                                val app = ds.slotApps.getOrNull(slotIdx)
+                                val bounds = splitBounds[slotIdx]
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (app != null) {
+                                                Brush.verticalGradient(
+                                                    listOf(Color(0xFF1A2C50), Color(0xFF101B33))
+                                                )
+                                            } else {
+                                                Brush.verticalGradient(
+                                                    listOf(SlateSurface, Color(0xFF0B1222))
+                                                )
                                             }
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (app != null) SkyAccent.copy(alpha = 0.5f) else HairlineBorder,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            if (state.installedApps.isEmpty()) onRefreshApps()
+                                            pickingForSlot = slotIdx
                                         }
-                                        Spacer(Modifier.height(6.dp))
+                                        .padding(vertical = 12.dp, horizontal = 6.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Text(
-                                            text = "Pick App",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
+                                            text = "Screen ${slotIdx + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SkyAccent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        if (app != null) {
+                                            AppIconBox(
+                                                context = context,
+                                                packageName = app.packageName,
+                                                modifier = Modifier.size(40.dp)
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = app.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        } else {
+                                            Surface(
+                                                color = SlateSurfaceHigh,
+                                                shape = CircleShape,
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Default.Add, contentDescription = "Pick App", tint = SkyAccent)
+                                                }
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = "Pick App",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = TextSecondary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = bounds.resolutionLabel(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary.copy(alpha = 0.85f)
                                         )
                                     }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = bounds.resolutionLabel(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    // Minimalist Samsung TV Stand Neck & Base Bar
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(5.dp)
+                            .background(Color(0xFF334155))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, Color(0xFF64748B), Color.Transparent)
+                                )
+                            )
+                    )
+                }
 
-                    // Primary Action: Launch All Picked Apps Side-by-Side on TV!
-                    Button(
-                        onClick = onLaunchAllOnTv,
-                        enabled = activeAssignedCount > 0,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (ds.isWirelessDisplayConnected) {
-                                "Launch $activeAssignedCount App${if (activeAssignedCount == 1) "" else "s"} Side-by-Side on TV"
-                            } else {
-                                "Launch $activeAssignedCount App${if (activeAssignedCount == 1) "" else "s"} Split Screen"
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                Spacer(Modifier.height(16.dp))
+
+                // Signature Gradient Launch CTA
+                PremiumGradientButton(
+                    onClick = onLaunchAllOnTv,
+                    enabled = activeAssignedCount > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (ds.isWirelessDisplayConnected) {
+                            "Launch $activeAssignedCount App${if (activeAssignedCount == 1) "" else "s"} Side-by-Side on TV"
+                        } else {
+                            "Launch $activeAssignedCount App${if (activeAssignedCount == 1) "" else "s"} Split Screen"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
-        // 3. Per-Slot Management Rows (Change, Focus/Open on TV, Swap, Clear)
+        // 3. Per-Slot Management Deck
         item(key = "configure_slots", contentType = "slot_config_card") {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+            PremiumGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = 16.dp
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Configure Split Slots",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                Text(
+                    text = "SLOT CONTROLS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SkyAccent
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Configure Split Slots",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(Modifier.height(10.dp))
 
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (slotIdx in 0 until ds.splitCount) {
                         val app = ds.slotApps.getOrNull(slotIdx)
-                        Surface(
-                            color = SlateSurfaceHigh,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SlateSurfaceElevated)
+                                .border(1.dp, HairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (app != null) {
-                                    AppIconBox(
-                                        context = context,
-                                        packageName = app.packageName,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                } else {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Apps, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Screen ${slotIdx + 1}: ${app?.label ?: "Empty"}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = splitBounds[slotIdx].resolutionLabel(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (app != null) {
-                                    IconButton(onClick = { onLaunchSlotOnTv(slotIdx) }, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Default.Tv, contentDescription = "Open Slot on TV", tint = EmeraldLive, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                if (slotIdx < ds.splitCount - 1) {
-                                    IconButton(
-                                        onClick = { onSwapSlots(slotIdx, slotIdx + 1) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(Icons.Default.SwapHoriz, contentDescription = "Swap", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                TextButton(
-                                    onClick = {
-                                        if (state.installedApps.isEmpty()) onRefreshApps()
-                                        pickingForSlot = slotIdx
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            if (app != null) {
+                                AppIconBox(
+                                    context = context,
+                                    packageName = app.packageName,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            } else {
+                                Surface(
+                                    color = SlateSurface,
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Text(if (app != null) "Change" else "Pick")
-                                }
-                                if (app != null) {
-                                    IconButton(
-                                        onClick = { onAssignSlotApp(slotIdx, null) },
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Apps, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(18.dp))
                                     }
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Screen ${slotIdx + 1}: ${app?.label ?: "Empty"}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = splitBounds[slotIdx].resolutionLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            if (app != null) {
+                                IconButton(onClick = { onLaunchSlotOnTv(slotIdx) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.Tv, contentDescription = "Open Slot on TV", tint = EmeraldLive, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (slotIdx < ds.splitCount - 1) {
+                                IconButton(
+                                    onClick = { onSwapSlots(slotIdx, slotIdx + 1) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = "Swap", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (state.installedApps.isEmpty()) onRefreshApps()
+                                    pickingForSlot = slotIdx
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (app != null) "Change" else "Pick", color = SkyAccent)
+                            }
+                            if (app != null) {
+                                IconButton(
+                                    onClick = { onAssignSlotApp(slotIdx, null) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
                     }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "TV Standby Slot Preview",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Auto-hides when apps launch so real apps are unobstructed",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = ds.showStandbyDockOnTv,
-                            onCheckedChange = onToggleStandbyDock
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "TV Standby Slot Preview",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Auto-hides when apps launch so real apps are unobstructed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
                         )
                     }
+                    Switch(
+                        checked = ds.showStandbyDockOnTv,
+                        onCheckedChange = onToggleStandbyDock
+                    )
                 }
             }
         }
 
-        // 4. Full TV Control & Multi-Window Readiness Helper
+        // 4. Full TV Control & Multi-Window Readiness Card
         item(key = "multi_window_helper", contentType = "helper_card") {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+            PremiumGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = 16.dp
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Use Your Apps Fully on Samsung TV",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (state.isFreeformFlagEnabled) {
-                            "Freeform / Desktop multi-window is enabled. Pair a Bluetooth mouse/keyboard or use your Samsung DeX / Smart View Touchpad + Tizen Remote to control every open app on TV."
-                        } else {
-                            "For 2–3 real apps side-by-side on TV, connect via Samsung Wireless DeX OR enable 'Enable freeform windows on secondary display' in Developer Options. Use a Bluetooth mouse/keyboard or DeX Touchpad to interact fully inside every app."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = "FULL INTERACTION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SkyAccent
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Use Your Apps Fully on Samsung TV",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (state.isFreeformFlagEnabled) {
+                        "Freeform / Desktop multi-window is enabled. Use the Trackpad tab, Samsung DeX Touchpad, or a Bluetooth mouse/keyboard to interact with every open app on TV."
+                    } else {
+                        "For 2–3 real apps side-by-side on TV, connect via Samsung Wireless DeX OR enable 'Enable freeform windows on secondary display' in Developer Options."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenDeveloperOptions,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        OutlinedButton(
-                            onClick = onOpenDeveloperOptions,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Multi-Window", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = onOpenBluetoothSettings,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Mouse / KB", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Multi-Window", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBluetoothSettings,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mouse / KB", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -512,7 +601,7 @@ private val SPLIT_COUNT_OPTIONS = listOf(
 
 @Composable
 private fun AppIconBox(
-    context: android.content.Context,
+    context: Context,
     packageName: String,
     modifier: Modifier = Modifier
 ) {
@@ -544,7 +633,7 @@ private fun AppIconBox(
 
 @Composable
 private fun AppPickerDialog(
-    context: android.content.Context,
+    context: Context,
     slotNumber: Int,
     recentApps: List<LaunchableApp>,
     allApps: List<LaunchableApp>,
@@ -562,15 +651,16 @@ private fun AppPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = SlateSurface,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Pick App for Screen $slotNumber")
+                Text("Pick App for Screen $slotNumber", fontWeight = FontWeight.Bold)
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Apps")
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Apps", tint = SkyAccent)
                 }
             }
         },
@@ -582,6 +672,7 @@ private fun AppPickerDialog(
                     placeholder = { Text("Search your apps...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
@@ -604,7 +695,7 @@ private fun AppPickerDialog(
                         Text(
                             text = "No matching apps found",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                 } else {
@@ -635,7 +726,7 @@ private fun AppPickerDialog(
                                 Text(
                                     text = "All Installed Apps",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = TextSecondary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -661,15 +752,16 @@ private fun AppPickerDialog(
 
 @Composable
 private fun AppPickerItemRow(
-    context: android.content.Context,
+    context: Context,
     app: LaunchableApp,
     onClick: () -> Unit
 ) {
     Surface(
         color = SlateSurfaceHigh,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .border(1.dp, HairlineBorder.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -684,6 +776,7 @@ private fun AppPickerItemRow(
                 text = app.label,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)

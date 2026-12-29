@@ -12,6 +12,7 @@ keystore.properties
 *.aab
 .play-venv/
 .agents/
+.scratch/
 PROJECT.md
 __pycache__/
 *.pyc

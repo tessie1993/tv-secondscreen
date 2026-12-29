@@ -129,8 +129,8 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     init {
         startPointerPump()
         refreshEnvironmentState()
+        refreshConnectedDisplaySnapshot()
         loadLaunchableApps()
-        startScreencastService()
         scanForSamsungTvs()
     }
 
@@ -149,6 +149,35 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch(Dispatchers.IO) {
             _localIp.value = NetworkUtils.getLocalWifiIpAddress()
             _isFreeformFlagEnabled.value = OpenAppPicker.isExternalMultiWindowFlagEnabled(getApplication())
+        }
+    }
+
+    /**
+     * Passively checks for an active wireless/external TV display without launching a foreground
+     * service when idle (Play Console Foreground Services Policy compliance). Only promotes
+     * [SecondScreenService] once an actual external display is connected.
+     */
+    fun refreshConnectedDisplaySnapshot() {
+        val dm = getApplication<Application>().getSystemService(android.content.Context.DISPLAY_SERVICE)
+            as? android.hardware.display.DisplayManager ?: return
+        val external = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }
+        if (external != null) {
+            val mode = external.mode
+            SecondScreenSession.updateState {
+                it.copy(
+                    connectedDisplayId = external.displayId,
+                    connectedDisplayName = external.name ?: "Samsung Wireless Display",
+                    connectedDisplayWidth = mode.physicalWidth.coerceAtLeast(640),
+                    connectedDisplayHeight = mode.physicalHeight.coerceAtLeast(480),
+                    connectedDisplayRefreshHz = mode.refreshRate.toInt().coerceAtLeast(30)
+                )
+            }
+            startScreencastService()
+        } else if (SecondScreenSession.activeService == null) {
+            SecondScreenSession.updateState {
+                it.copy(connectedDisplayId = null, connectedDisplayName = null)
+            }
         }
     }
 
@@ -185,12 +214,10 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     // --- Real Multi-App Split-Screen Controls ---
 
     fun setSplitCount(count: Int) {
-        startScreencastService()
         SecondScreenSession.setSplitCount(count)
     }
 
     fun assignSlotApp(slotIndex: Int, app: LaunchableApp?) {
-        startScreencastService()
         SecondScreenSession.assignSlotApp(slotIndex, app)
         if (app != null) {
             recordRecentApp(app)
@@ -202,7 +229,9 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun setStandbyDockEnabled(enabled: Boolean) {
-        startScreencastService()
+        if (enabled && SecondScreenSession.state.value.isWirelessDisplayConnected) {
+            startScreencastService()
+        }
         SecondScreenSession.setStandbyDockEnabled(enabled)
     }
 

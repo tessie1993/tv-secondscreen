@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,8 +32,6 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -65,8 +62,16 @@ import com.samsungsecondscreen.ui.theme.AmberWarn
 import com.samsungsecondscreen.ui.theme.CoralError
 import com.samsungsecondscreen.ui.theme.ElectricBlue
 import com.samsungsecondscreen.ui.theme.EmeraldLive
+import com.samsungsecondscreen.ui.theme.HairlineBorder
+import com.samsungsecondscreen.ui.theme.LuminousStatusDot
+import com.samsungsecondscreen.ui.theme.PremiumGlassCard
+import com.samsungsecondscreen.ui.theme.PremiumGradientButton
+import com.samsungsecondscreen.ui.theme.PremiumIconWell
 import com.samsungsecondscreen.ui.theme.SkyAccent
+import com.samsungsecondscreen.ui.theme.SlateSurface
 import com.samsungsecondscreen.ui.theme.SlateSurfaceHigh
+import com.samsungsecondscreen.ui.theme.TextPrimary
+import com.samsungsecondscreen.ui.theme.TextSecondary
 
 @Composable
 fun LinkTvTab(
@@ -87,9 +92,9 @@ fun LinkTvTab(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Native Wireless Screencast / Smart View / DeX Card
+        // 1. Native Wireless Screencast / Smart View / DeX Hero Glass Card
         item(key = "screencast_status", contentType = "screencast_card") {
             ScreencastStatusCard(
                 state = state,
@@ -100,21 +105,29 @@ fun LinkTvTab(
             )
         }
 
-        // 2. Samsung 7 Tizen Remote Discovery Header
+        // 2. Samsung 7 Tizen Remote Discovery Header + Actions
         item(key = "discovery_header", contentType = "discovery_header") {
             Column {
                 Text(
+                    text = "WI-FI TIZEN PAIRING",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SkyAccent
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
                     text = "Samsung 7 Tizen Remote (Wi-Fi)",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = state.tvStatusMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -122,6 +135,11 @@ fun LinkTvTab(
                 FilledTonalButton(
                     onClick = onScanWifi,
                     enabled = !state.isScanning,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = SlateSurfaceHigh,
+                        contentColor = SkyAccent
+                    ),
                     modifier = Modifier.weight(1f)
                 ) {
                     if (state.isScanning) {
@@ -136,6 +154,7 @@ fun LinkTvTab(
                 OutlinedButton(
                     onClick = onScanSubnet,
                     enabled = !state.isSubnetScanning && state.localIp != null,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     if (state.isSubnetScanning) {
@@ -147,7 +166,11 @@ fun LinkTvTab(
                     Text("Deep Scan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                OutlinedButton(onClick = { showManualDialog = true }) {
+                OutlinedButton(
+                    onClick = { showManualDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
                     Icon(Icons.Default.Add, contentDescription = "Manual TV IP", modifier = Modifier.size(18.dp))
                 }
             }
@@ -156,22 +179,23 @@ fun LinkTvTab(
         // 3. Discovered Samsung TVs for Tizen Remote
         if (state.discoveredTvs.isEmpty()) {
             item(key = "empty_tvs", contentType = "empty_state_card") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                PremiumGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = 22.dp
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SettingsRemote,
-                            contentDescription = null,
-                            tint = SkyAccent,
-                            modifier = Modifier.size(38.dp)
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        PremiumIconWell(tint = SkyAccent, size = 54.dp, cornerRadius = 16.dp) {
+                            Icon(
+                                imageVector = Icons.Default.SettingsRemote,
+                                contentDescription = null,
+                                tint = SkyAccent,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
                         Text(
                             text = if (state.isScanning || state.isSubnetScanning) {
                                 "Searching Wi-Fi for Samsung 7 Smart TV..."
@@ -179,13 +203,14 @@ fun LinkTvTab(
                                 "No Samsung TV paired for Tizen Remote"
                             },
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = "Make sure your phone and Samsung 7 TV are on the same Wi-Fi to pair the Tizen Remote, or tap + to enter your TV IP.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                 }
@@ -214,13 +239,14 @@ fun LinkTvTab(
     if (showManualDialog) {
         AlertDialog(
             onDismissRequest = { showManualDialog = false },
-            title = { Text("Pair Tizen Remote by IP") },
+            containerColor = SlateSurface,
+            title = { Text("Pair Tizen Remote by IP", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     Text(
                         text = "Find your Samsung 7 TV IP under Settings → General → Network → Network Status.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
@@ -229,6 +255,7 @@ fun LinkTvTab(
                         label = { Text("TV IP Address") },
                         placeholder = { Text("192.168.1.50") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Done
@@ -280,107 +307,104 @@ private fun ScreencastStatusCard(
         else -> AmberWarn
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+    PremiumGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentBorderColor = statusColor,
+        contentPadding = 18.dp
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = statusColor.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.size(46.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (ds.isWirelessDisplayConnected) {
-                                Icons.Default.CastConnected
-                            } else {
-                                Icons.Default.Cast
-                            },
-                            contentDescription = null,
-                            tint = statusColor
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (ds.isWirelessDisplayConnected) {
-                            ds.connectedDisplayName ?: "Samsung TV Screencast Linked"
-                        } else {
-                            "Wireless Screencast Ready"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = ds.connectedDisplayInfo
-                            ?: "Connect your Samsung 7 TV via Smart View / Wireless Cast",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PremiumIconWell(tint = statusColor, size = 48.dp, cornerRadius = 15.dp) {
+                Icon(
+                    imageVector = if (ds.isWirelessDisplayConnected) {
+                        Icons.Default.CastConnected
+                    } else {
+                        Icons.Default.Cast
+                    },
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(24.dp)
                 )
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            Button(
-                onClick = {
-                    onStartService()
-                    onOpenWirelessCastSettings()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (ds.isWirelessDisplayConnected) "LIVE WIRELESS DISPLAY" else "SMART VIEW / DEX BRIDGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor
+                )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (ds.isWirelessDisplayConnected) {
-                        "Change Wireless Screencast TV"
+                        ds.connectedDisplayName ?: "Samsung TV Screencast Linked"
                     } else {
-                        "Connect Samsung TV Screencast (Smart View)"
+                        "Wireless Screencast Ready"
                     },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = ds.connectedDisplayInfo
+                        ?: "Connect your Samsung 7 TV via Smart View / Wireless Cast",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
             }
+            Spacer(Modifier.width(6.dp))
+            LuminousStatusDot(color = statusColor)
+        }
 
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        PremiumGradientButton(
+            onClick = {
+                onStartService()
+                onOpenWirelessCastSettings()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (ds.isWirelessDisplayConnected) {
+                    "Change Wireless Screencast TV"
+                } else {
+                    "Connect Samsung TV Screencast (Smart View)"
+                },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onOpenDeveloperOptions,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
             ) {
+                Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Desktop Mode", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (ds.isServiceActive) {
                 OutlinedButton(
-                    onClick = onOpenDeveloperOptions,
+                    onClick = onStopService,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Desktop Mode", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (ds.isServiceActive) {
-                    OutlinedButton(
-                        onClick = onStopService,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Pause Service", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text("Pause Service", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -395,23 +419,15 @@ private fun SamsungTvCard(
     onPairRemote: () -> Unit,
     onWake: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) SlateSurfaceHigh else MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) ElectricBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(16.dp)
-            )
+    val isConnected = isSelected && connectionState == TvConnectionState.CONNECTED
+    PremiumGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 18.dp,
+        accentBorderColor = if (isConnected) EmeraldLive else if (isSelected) ElectricBlue else null,
+        contentPadding = 14.dp
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -419,63 +435,78 @@ private fun SamsungTvCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Surface(
-                    color = ElectricBlue.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.size(44.dp)
+                PremiumIconWell(
+                    tint = if (isConnected) EmeraldLive else SkyAccent,
+                    size = 44.dp,
+                    cornerRadius = 13.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Tv, contentDescription = null, tint = SkyAccent)
-                    }
+                    Icon(
+                        Icons.Default.Tv,
+                        contentDescription = null,
+                        tint = if (isConnected) EmeraldLive else SkyAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = tv.displayTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                    Text(
+                        text = tv.displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (tv.isSeries7) {
-                            Spacer(Modifier.width(8.dp))
                             Surface(
-                                color = EmeraldLive.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(6.dp)
+                                color = EmeraldLive.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.border(
+                                    0.5.dp,
+                                    EmeraldLive.copy(alpha = 0.4f),
+                                    RoundedCornerShape(6.dp)
+                                )
                             ) {
                                 Text(
                                     text = "Series 7",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EmeraldLive,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
                         }
-                    }
-                    Text(
-                        text = buildList {
-                            if (tv.modelName.isNotBlank()) add(tv.modelName)
-                            add(tv.ipAddress)
-                        }.joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (isSelected && connectionState != TvConnectionState.DISCONNECTED) {
                         Text(
-                            text = when (connectionState) {
-                                TvConnectionState.CONNECTING -> "Pairing Tizen Remote..."
-                                TvConnectionState.AWAITING_TV_APPROVAL -> "Tap Allow on Samsung TV"
-                                TvConnectionState.CONNECTED -> "Tizen Remote Connected"
-                                TvConnectionState.ERROR -> "Retry Pairing"
-                                TvConnectionState.DISCONNECTED -> ""
+                            text = tv.ipAddress,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (tv.modelName.isNotBlank() || (isSelected && connectionState != TvConnectionState.DISCONNECTED)) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (isSelected && connectionState != TvConnectionState.DISCONNECTED) {
+                                when (connectionState) {
+                                    TvConnectionState.CONNECTING -> "Pairing Tizen Remote..."
+                                    TvConnectionState.AWAITING_TV_APPROVAL -> "Tap Allow on Samsung TV"
+                                    TvConnectionState.CONNECTED -> "Tizen Remote Connected"
+                                    TvConnectionState.ERROR -> "Retry Pairing"
+                                    TvConnectionState.DISCONNECTED -> tv.modelName
+                                }
+                            } else {
+                                tv.modelName
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (connectionState == TvConnectionState.CONNECTED) EmeraldLive else AmberWarn
+                            color = if (isConnected) EmeraldLive else if (isSelected) AmberWarn else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -490,7 +521,7 @@ private fun SamsungTvCard(
                         Icon(
                             Icons.Default.PowerSettingsNew,
                             contentDescription = "Wake TV",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -498,10 +529,21 @@ private fun SamsungTvCard(
                 Spacer(Modifier.width(4.dp))
                 Button(
                     onClick = onPairRemote,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isConnected) EmeraldLive.copy(alpha = 0.22f) else ElectricBlue,
+                        contentColor = if (isConnected) EmeraldLive else TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = if (isConnected) {
+                        Modifier.border(1.dp, EmeraldLive.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    } else {
+                        Modifier
+                    }
                 ) {
                     Text(
-                        text = if (isSelected && connectionState == TvConnectionState.CONNECTED) "Paired" else "Pair",
+                        text = if (isConnected) "Paired" else "Pair",
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }

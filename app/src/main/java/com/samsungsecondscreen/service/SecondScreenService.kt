@@ -90,6 +90,9 @@ class SecondScreenService : Service() {
     @Volatile
     private var isStopping: Boolean = false
 
+    @Volatile
+    private var hadConnectedDisplay: Boolean = false
+
     companion object {
         private const val CHANNEL_ID = "samsung_second_screen_channel"
         private const val NOTIFICATION_ID = 7001
@@ -121,6 +124,7 @@ class SecondScreenService : Service() {
     override fun onCreate() {
         super.onCreate()
         isStopping = false
+        hadConnectedDisplay = false
         SecondScreenSession.activeService = this
         createNotificationChannel()
 
@@ -135,6 +139,13 @@ class SecondScreenService : Service() {
                         connectedDisplayHeight = height,
                         connectedDisplayRefreshHz = refreshHz
                     )
+                }
+                if (displayId != null) {
+                    hadConnectedDisplay = true
+                } else if (hadConnectedDisplay && !isStopping) {
+                    // External TV display disconnected: end connectedDevice FGS cleanly per Play Policy
+                    stopAllAndFinish()
+                    return@VirtualDisplayController
                 }
                 if (!isStopping) {
                     updateNotification()
