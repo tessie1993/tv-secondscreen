@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +93,7 @@ fun ExtendWorkspaceTab(
     onOpenDeveloperOptions: () -> Unit,
     onOpenBluetoothSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     val ds = state.displayState
     var pickingForSlot by rememberSaveable { mutableIntStateOf(-1) }
 
@@ -112,7 +112,7 @@ fun ExtendWorkspaceTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. TV Display Connection Status Pill + Quick Cast CTA
-        item {
+        item(key = "tv_connection_status", contentType = "status_card") {
             val statusColor = if (ds.isWirelessDisplayConnected) EmeraldLive else AmberWarn
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -175,7 +175,7 @@ fun ExtendWorkspaceTab(
         }
 
         // 2. Multi-App Side-by-Side Split Selector (1 / 2 / 3 Apps)
-        item {
+        item(key = "split_selector", contentType = "split_selector_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
@@ -203,11 +203,7 @@ fun ExtendWorkspaceTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(
-                            1 to "1 App",
-                            2 to "2 Split Apps",
-                            3 to "3 Split Apps"
-                        ).forEach { (count, label) ->
+                        SPLIT_COUNT_OPTIONS.forEach { (count, label) ->
                             FilterChip(
                                 selected = ds.splitCount == count,
                                 onClick = { onSetSplitCount(count) },
@@ -253,7 +249,11 @@ fun ExtendWorkspaceTab(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     if (app != null) {
-                                        AppIconBox(packageName = app.packageName, modifier = Modifier.size(40.dp))
+                                        AppIconBox(
+                                            context = context,
+                                            packageName = app.packageName,
+                                            modifier = Modifier.size(40.dp)
+                                        )
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = app.label,
@@ -316,7 +316,7 @@ fun ExtendWorkspaceTab(
         }
 
         // 3. Per-Slot Management Rows (Change, Focus/Open on TV, Swap, Clear)
-        item {
+        item(key = "configure_slots", contentType = "slot_config_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
@@ -346,7 +346,11 @@ fun ExtendWorkspaceTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (app != null) {
-                                    AppIconBox(packageName = app.packageName, modifier = Modifier.size(34.dp))
+                                    AppIconBox(
+                                        context = context,
+                                        packageName = app.packageName,
+                                        modifier = Modifier.size(34.dp)
+                                    )
                                 } else {
                                     Surface(
                                         color = MaterialTheme.colorScheme.surface,
@@ -434,7 +438,7 @@ fun ExtendWorkspaceTab(
         }
 
         // 4. Full TV Control & Multi-Window Readiness Helper
-        item {
+        item(key = "multi_window_helper", contentType = "helper_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
@@ -485,6 +489,7 @@ fun ExtendWorkspaceTab(
 
     if (pickingForSlot in 0..2) {
         AppPickerDialog(
+            context = context,
             slotNumber = pickingForSlot + 1,
             recentApps = state.recentApps,
             allApps = state.installedApps,
@@ -499,18 +504,28 @@ fun ExtendWorkspaceTab(
     }
 }
 
+private val SPLIT_COUNT_OPTIONS = listOf(
+    1 to "1 App",
+    2 to "2 Split Apps",
+    3 to "3 Split Apps"
+)
+
 @Composable
-private fun AppIconBox(packageName: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val iconBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = packageName) {
+private fun AppIconBox(
+    context: android.content.Context,
+    packageName: String,
+    modifier: Modifier = Modifier
+) {
+    val cached = remember(packageName) { OpenAppPicker.getCachedAppIcon(packageName, 96) }
+    val iconBitmap = cached ?: produceState<ImageBitmap?>(initialValue = null, key1 = packageName) {
         value = withContext(Dispatchers.IO) {
-            OpenAppPicker.loadAppIconBitmap(context, packageName, 96)?.asImageBitmap()
+            OpenAppPicker.loadAppIconImageBitmap(context, packageName, 96)
         }
-    }
-    val bmp = iconBitmap
-    if (bmp != null) {
+    }.value
+
+    if (iconBitmap != null) {
         Image(
-            bitmap = bmp,
+            bitmap = iconBitmap,
             contentDescription = null,
             modifier = modifier.clip(RoundedCornerShape(10.dp))
         )
@@ -529,6 +544,7 @@ private fun AppIconBox(packageName: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun AppPickerDialog(
+    context: android.content.Context,
     slotNumber: Int,
     recentApps: List<LaunchableApp>,
     allApps: List<LaunchableApp>,
@@ -599,7 +615,7 @@ private fun AppPickerDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (query.isBlank() && recentApps.isNotEmpty()) {
-                            item {
+                            item(key = "recent_header", contentType = "section_header") {
                                 Text(
                                     text = "Recently Picked / Open Apps",
                                     style = MaterialTheme.typography.labelMedium,
@@ -607,10 +623,14 @@ private fun AppPickerDialog(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            items(recentApps, key = { "recent_${it.packageName}" }) { app ->
-                                AppPickerItemRow(app = app, onClick = { onPick(app) })
+                            items(
+                                items = recentApps,
+                                key = { "recent_${it.packageName}" },
+                                contentType = { "app_row" }
+                            ) { app ->
+                                AppPickerItemRow(context = context, app = app, onClick = { onPick(app) })
                             }
-                            item {
+                            item(key = "all_apps_header", contentType = "section_header") {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "All Installed Apps",
@@ -620,8 +640,12 @@ private fun AppPickerDialog(
                                 )
                             }
                         }
-                        items(filtered, key = { it.packageName }) { app ->
-                            AppPickerItemRow(app = app, onClick = { onPick(app) })
+                        items(
+                            items = filtered,
+                            key = { it.packageName },
+                            contentType = { "app_row" }
+                        ) { app ->
+                            AppPickerItemRow(context = context, app = app, onClick = { onPick(app) })
                         }
                     }
                 }
@@ -637,6 +661,7 @@ private fun AppPickerDialog(
 
 @Composable
 private fun AppPickerItemRow(
+    context: android.content.Context,
     app: LaunchableApp,
     onClick: () -> Unit
 ) {
@@ -653,7 +678,7 @@ private fun AppPickerItemRow(
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconBox(packageName = app.packageName, modifier = Modifier.size(38.dp))
+            AppIconBox(context = context, packageName = app.packageName, modifier = Modifier.size(38.dp))
             Spacer(Modifier.width(12.dp))
             Text(
                 text = app.label,

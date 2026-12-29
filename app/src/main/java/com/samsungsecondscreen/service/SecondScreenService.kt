@@ -87,6 +87,9 @@ class SecondScreenService : Service() {
 
     private lateinit var displayController: VirtualDisplayController
 
+    @Volatile
+    private var isStopping: Boolean = false
+
     companion object {
         private const val CHANNEL_ID = "samsung_second_screen_channel"
         private const val NOTIFICATION_ID = 7001
@@ -94,20 +97,30 @@ class SecondScreenService : Service() {
         const val ACTION_START = "com.samsungsecondscreen.action.START_SCREENCAST_LINK"
         const val ACTION_STOP = "com.samsungsecondscreen.action.STOP_SCREENCAST_LINK"
 
-        fun start(context: Context) {
+        fun start(context: Context): Boolean {
             val intent = Intent(context, SecondScreenService::class.java).apply {
                 action = ACTION_START
             }
-            context.startForegroundService(intent)
+            return runCatching {
+                context.startForegroundService(intent)
+                true
+            }.onFailure { err ->
+                SecondScreenSession.updateState {
+                    it.copy(lastError = "Screencast monitor paused in background: ${err.javaClass.simpleName}")
+                }
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, SecondScreenService::class.java))
+            runCatching {
+                context.stopService(Intent(context, SecondScreenService::class.java))
+            }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        isStopping = false
         SecondScreenSession.activeService = this
         createNotificationChannel()
 
@@ -123,7 +136,9 @@ class SecondScreenService : Service() {
                         connectedDisplayRefreshHz = refreshHz
                     )
                 }
-                updateNotification()
+                if (!isStopping) {
+                    updateNotification()
+                }
             },
             onError = { msg ->
                 SecondScreenSession.updateState { it.copy(lastError = msg) }
@@ -137,6 +152,7 @@ class SecondScreenService : Service() {
             return START_NOT_STICKY
         }
 
+        isStopping = false
         promoteForeground()
         val st = SecondScreenSession.state.value
         displayController.updateStandbyPreview(st.splitCount, st.slotApps)
@@ -151,8 +167,11 @@ class SecondScreenService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isStopping = true
         SecondScreenSession.activeService = null
         displayController.releaseAll()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(NOTIFICATION_ID)
         SecondScreenSession.updateState {
             it.copy(
                 isServiceActive = false,
@@ -165,7 +184,9 @@ class SecondScreenService : Service() {
 
     internal fun applyStandbyDock(enabled: Boolean) {
         displayController.setStandbyDockEnabled(enabled)
-        updateNotification()
+        if (!isStopping) {
+            updateNotification()
+        }
     }
 
     internal fun syncStandbyPreview(splitCount: Int, slots: List<LaunchableApp?>) {
@@ -173,8 +194,11 @@ class SecondScreenService : Service() {
     }
 
     private fun stopAllAndFinish() {
+        isStopping = true
         displayController.releaseAll()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(NOTIFICATION_ID)
         stopSelf()
     }
 
@@ -189,6 +213,7 @@ class SecondScreenService : Service() {
     }
 
     private fun updateNotification() {
+        if (isStopping || SecondScreenSession.activeService !== this) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildNotification())
     }
@@ -223,16 +248,14 @@ class SecondScreenService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Wireless Screencast Multi-App Link",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Monitors your Samsung 7 TV wireless display for side-by-side app launching"
-            }
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Wireless Screencast Multi-App Link",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Monitors your Samsung 7 TV wireless display for side-by-side app launching"
         }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
     }
 }

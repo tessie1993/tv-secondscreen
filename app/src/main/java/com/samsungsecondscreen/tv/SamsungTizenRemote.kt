@@ -411,6 +411,11 @@ class SamsungTizenRemote(
         _connectionState.value = TvConnectionState.DISCONNECTED
     }
 
+    fun close() {
+        disconnect()
+        remoteScope.coroutineContext[Job]?.cancel()
+    }
+
     private fun baseClientBuilder(): OkHttpClient.Builder {
         return OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)

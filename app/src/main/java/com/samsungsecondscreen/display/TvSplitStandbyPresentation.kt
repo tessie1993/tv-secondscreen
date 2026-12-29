@@ -10,6 +10,7 @@ import android.view.Display
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.samsungsecondscreen.R
 import com.samsungsecondscreen.apps.LaunchableApp
 
 /**
@@ -44,7 +45,7 @@ class TvSplitStandbyPresentation(
         }
 
         val header = TextView(context).apply {
-            text = "Samsung 7 TV • Multi-App Split Screen Ready"
+            text = context.getString(R.string.tv_standby_header)
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F1F5F9"))
@@ -86,14 +87,14 @@ class TvSplitStandbyPresentation(
             }
 
             val badge = TextView(context).apply {
-                text = "SCREEN ${i + 1}"
+                text = context.getString(R.string.tv_standby_screen_badge, i + 1)
                 textSize = 16f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#38BDF8"))
                 gravity = Gravity.CENTER
             }
             val title = TextView(context).apply {
-                text = app?.label ?: "Pick an App on Phone"
+                text = app?.label ?: context.getString(R.string.tv_standby_pick_app)
                 textSize = 26f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor(if (app != null) "#FFFFFF" else "#94A3B8"))
@@ -101,7 +102,9 @@ class TvSplitStandbyPresentation(
                 setPadding(0, 14, 0, 8)
             }
             val hint = TextView(context).apply {
-                text = if (app != null) "Tap 'Launch All Side-by-Side on TV'" else "Empty split slot"
+                text = context.getString(
+                    if (app != null) R.string.tv_standby_launch_hint else R.string.tv_standby_empty_hint
+                )
                 textSize = 15f
                 setTextColor(Color.parseColor("#94A3B8"))
                 gravity = Gravity.CENTER

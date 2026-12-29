@@ -2,7 +2,6 @@ package com.samsungsecondscreen.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -47,15 +46,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -67,7 +70,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.samsungsecondscreen.display.CursorState
 import com.samsungsecondscreen.display.TrackpadMode
 import com.samsungsecondscreen.tv.SamsungRemoteKey
@@ -78,6 +80,8 @@ import com.samsungsecondscreen.ui.theme.EmeraldLive
 import com.samsungsecondscreen.ui.theme.SkyAccent
 import com.samsungsecondscreen.ui.theme.SlateSurfaceHigh
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -242,6 +246,7 @@ fun TrackpadTab(
                     .pointerInput(Unit) {
                         val tapTravelLimitPx = 14.dp.toPx()
                         val swipeStepPx = 56.dp.toPx()
+                        val scrollStepPx = 38.dp.toPx()
                         val wobblePx = 3f
                         awaitEachGesture {
                             val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -249,13 +254,16 @@ fun TrackpadTab(
                             var totalTravel = 0f
                             var moved = false
                             var maxPointers = 1
+                            var multiTouchActive = false
                             var swipeAccumX = 0f
                             var swipeAccumY = 0f
+                            var scrollAccumY = 0f
 
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val pressed = event.changes.filter { it.pressed }
                                 if (pressed.size > maxPointers) maxPointers = pressed.size
+                                if (pressed.size >= 2) multiTouchActive = true
 
                                 if (pressed.isEmpty()) {
                                     val elapsed = (event.changes.firstOrNull()?.uptimeMillis ?: downTimeMs) - downTimeMs
@@ -273,18 +281,23 @@ fun TrackpadTab(
 
                                 if (pressed.size >= 2) {
                                     var avgDy = 0f
-                                    pressed.forEach { change ->
+                                    for (i in pressed.indices) {
+                                        val change = pressed[i]
                                         val delta = change.positionChange()
                                         avgDy += delta.y
                                         totalTravel += hypot(delta.x, delta.y)
                                         change.consume()
                                     }
                                     avgDy /= pressed.size
-                                    if (abs(avgDy) > 3f) {
-                                        currentScroll(avgDy)
+                                    scrollAccumY += avgDy
+                                    if (abs(scrollAccumY) >= scrollStepPx) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentScroll(scrollAccumY)
+                                        scrollAccumY = 0f
                                     }
-                                } else {
-                                    val change = pressed.first()
+                                } else if (!multiTouchActive) {
+                                    // Never jump pointer when lifting fingers out of a 2-finger gesture!
+                                    val change = pressed[0]
                                     val delta = change.positionChange()
                                     val dist = hypot(delta.x, delta.y)
                                     totalTravel += dist
@@ -311,6 +324,9 @@ fun TrackpadTab(
                                             }
                                         }
                                     }
+                                } else {
+                                    // Consume trailing single-finger release after multi-touch without moving pointer
+                                    pressed[0].consume()
                                 }
                             }
                         }
@@ -323,7 +339,7 @@ fun TrackpadTab(
                 )
             }
 
-            // Dedicated Right-Edge Vertical Scroll Strip
+            // Dedicated Right-Edge Vertical Scroll Strip with smooth accumulation
             Box(
                 modifier = Modifier
                     .width(56.dp)
@@ -332,9 +348,20 @@ fun TrackpadTab(
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                     .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
+                        val scrollStepPx = 32.dp.toPx()
+                        var accumY = 0f
+                        detectDragGestures(
+                            onDragStart = { accumY = 0f },
+                            onDragEnd = { accumY = 0f },
+                            onDragCancel = { accumY = 0f }
+                        ) { change, dragAmount ->
                             change.consume()
-                            currentScroll(dragAmount.y * 1.4f)
+                            accumY += dragAmount.y
+                            if (abs(accumY) >= scrollStepPx) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentScroll(accumY)
+                                accumY = 0f
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -444,7 +471,8 @@ fun TrackpadTab(
 }
 
 /**
- * Isolated 60–120Hz leaf composable so pointer dragging & click ripples NEVER recompose parent screens.
+ * Isolated 60–120Hz leaf composable using Draw-phase deferral (`drawWithCache` + `onDrawBehind`)
+ * so pointer dragging & click ripples cause 0 recompositions of parent layout or trackpad chrome.
  */
 @Composable
 private fun TrackpadCanvasLeaf(
@@ -452,67 +480,75 @@ private fun TrackpadCanvasLeaf(
     trackpadMode: TrackpadMode,
     splitCount: Int
 ) {
-    val cursor by cursorStateFlow.collectAsStateWithLifecycle()
+    // Lightweight in-memory StateFlow: collectAsState() avoids lifecycle-machine overhead on 120Hz updates
+    val cursorState: State<CursorState> = cursorStateFlow.collectAsState()
     val rippleProgress = remember { Animatable(1f) }
 
-    LaunchedEffect(cursor.clickPulse) {
-        if (cursor.clickPulse > 0) {
-            rippleProgress.snapTo(0f)
-            rippleProgress.animateTo(1f, animationSpec = tween(durationMillis = 260))
-        }
+    LaunchedEffect(cursorStateFlow) {
+        snapshotFlow { cursorState.value.clickPulse }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { pulse ->
+                if (pulse > 0) {
+                    rippleProgress.snapTo(0f)
+                    rippleProgress.animateTo(1f, animationSpec = tween(durationMillis = 260))
+                }
+            }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle split-screen zone dividers matching 1 / 2 / 3 side-by-side TV screens
-            if (splitCount >= 2) {
-                for (i in 1 until splitCount) {
-                    val x = size.width * (i.toFloat() / splitCount)
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.14f),
-                        start = Offset(x, 16f),
-                        end = Offset(x, size.height - 16f),
-                        strokeWidth = 2f
-                    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                // Cache immutable Stroke & Color objects once per layout size (zero per-frame allocations)
+                val dividerColor = Color.White.copy(alpha = 0.14f)
+                val haloColor = SkyAccent.copy(alpha = 0.22f)
+                val rippleStroke = Stroke(width = 3.5f)
+                val pointerRingStroke = Stroke(width = 2.5f)
+
+                onDrawBehind {
+                    if (splitCount >= 2) {
+                        for (i in 1 until splitCount) {
+                            val x = size.width * (i.toFloat() / splitCount)
+                            drawLine(
+                                color = dividerColor,
+                                start = Offset(x, 16f),
+                                end = Offset(x, size.height - 16f),
+                                strokeWidth = 2f
+                            )
+                        }
+                    }
+
+                    if (trackpadMode == TrackpadMode.TV_POINTER) {
+                        // Read cursor & ripple strictly inside Draw phase (skips Composition & Layout!)
+                        val cur = cursorState.value
+                        val cx = cur.x.coerceIn(0f, 1f) * size.width
+                        val cy = cur.y.coerceIn(0f, 1f) * size.height
+                        val center = Offset(cx, cy)
+
+                        val p = rippleProgress.value
+                        if (p < 1f) {
+                            drawCircle(
+                                color = EmeraldLive.copy(alpha = (1f - p) * 0.65f),
+                                radius = 16f + p * 44f,
+                                center = center,
+                                style = rippleStroke
+                            )
+                        }
+
+                        drawCircle(color = haloColor, radius = 24f, center = center)
+                        drawCircle(color = Color.White, radius = 7.5f, center = center)
+                        drawCircle(
+                            color = SkyAccent,
+                            radius = 13f,
+                            center = center,
+                            style = pointerRingStroke
+                        )
+                    }
                 }
             }
-
-            if (trackpadMode == TrackpadMode.TV_POINTER) {
-                val cx = cursor.x.coerceIn(0f, 1f) * size.width
-                val cy = cursor.y.coerceIn(0f, 1f) * size.height
-
-                // Animated click ripple
-                val p = rippleProgress.value
-                if (p < 1f) {
-                    drawCircle(
-                        color = EmeraldLive.copy(alpha = (1f - p) * 0.65f),
-                        radius = 16f + p * 44f,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 3.5f)
-                    )
-                }
-
-                // Soft outer halo + crisp pointer ring
-                drawCircle(
-                    color = SkyAccent.copy(alpha = 0.22f),
-                    radius = 24f,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = 7.5f,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = SkyAccent,
-                    radius = 13f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.5f)
-                )
-            }
-        }
-
-        // Top subtle split-zone headers
+    ) {
+        // Top subtle split-zone headers (0 recompositions during pointer drag!)
         if (splitCount >= 2) {
             Row(
                 modifier = Modifier
@@ -542,21 +578,35 @@ private fun TrackpadCanvasLeaf(
                 modifier = Modifier.size(40.dp)
             )
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = cursor.lastDirectionLabel
-                    ?: if (trackpadMode == TrackpadMode.TV_POINTER) {
-                        "Pointer: ${(cursor.x * 100).toInt()}%, ${(cursor.y * 100).toInt()}%"
-                    } else {
-                        "Swipe to Navigate TV"
-                    },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            TrackpadStatusReadout(
+                cursorStateProvider = { cursorState.value },
+                trackpadMode = trackpadMode
             )
             Text(
                 text = trackpadMode.hint,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
     }
+}
+
+@Composable
+private fun TrackpadStatusReadout(
+    cursorStateProvider: () -> CursorState,
+    trackpadMode: TrackpadMode
+) {
+    val cursor = cursorStateProvider()
+    Text(
+        text = cursor.lastDirectionLabel
+            ?: if (trackpadMode == TrackpadMode.TV_POINTER) {
+                "Pointer: ${(cursor.x * 100).toInt()}%, ${(cursor.y * 100).toInt()}%"
+            } else {
+                "Swipe to Navigate TV"
+            },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

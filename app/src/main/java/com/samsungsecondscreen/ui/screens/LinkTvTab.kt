@@ -90,7 +90,7 @@ fun LinkTvTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Native Wireless Screencast / Smart View / DeX Card
-        item {
+        item(key = "screencast_status", contentType = "screencast_card") {
             ScreencastStatusCard(
                 state = state,
                 onStartService = onStartService,
@@ -101,7 +101,7 @@ fun LinkTvTab(
         }
 
         // 2. Samsung 7 Tizen Remote Discovery Header
-        item {
+        item(key = "discovery_header", contentType = "discovery_header") {
             Column {
                 Text(
                     text = "Samsung 7 Tizen Remote (Wi-Fi)",
@@ -155,7 +155,7 @@ fun LinkTvTab(
 
         // 3. Discovered Samsung TVs for Tizen Remote
         if (state.discoveredTvs.isEmpty()) {
-            item {
+            item(key = "empty_tvs", contentType = "empty_state_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(16.dp),
@@ -191,7 +191,11 @@ fun LinkTvTab(
                 }
             }
         } else {
-            items(state.discoveredTvs, key = { it.ipAddress }) { tv ->
+            items(
+                items = state.discoveredTvs,
+                key = { it.ipAddress },
+                contentType = { "tv_card" }
+            ) { tv ->
                 SamsungTvCard(
                     tv = tv,
                     isSelected = state.selectedTv?.ipAddress == tv.ipAddress,
@@ -452,7 +456,10 @@ private fun SamsungTvCard(
                         }
                     }
                     Text(
-                        text = tv.subtitle,
+                        text = buildList {
+                            if (tv.modelName.isNotBlank()) add(tv.modelName)
+                            add(tv.ipAddress)
+                        }.joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -476,19 +483,27 @@ private fun SamsungTvCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!tv.wifiMac.isNullOrBlank()) {
-                    IconButton(onClick = onWake) {
+                    IconButton(
+                        onClick = onWake,
+                        modifier = Modifier.size(36.dp)
+                    ) {
                         Icon(
                             Icons.Default.PowerSettingsNew,
                             contentDescription = "Wake TV",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+                Spacer(Modifier.width(4.dp))
                 Button(
                     onClick = onPairRemote,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(if (isSelected && connectionState == TvConnectionState.CONNECTED) "Paired" else "Pair")
+                    Text(
+                        text = if (isSelected && connectionState == TvConnectionState.CONNECTED) "Paired" else "Pair",
+                        maxLines = 1
+                    )
                 }
             }
         }

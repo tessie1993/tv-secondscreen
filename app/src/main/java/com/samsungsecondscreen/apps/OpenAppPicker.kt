@@ -9,8 +9,11 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
+import android.util.LruCache
 import android.view.Display
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 
 @Immutable
 data class LaunchableApp(
@@ -39,6 +42,13 @@ data class MultiAppLaunchSummary(
 )
 
 object OpenAppPicker {
+
+    // Bounded in-memory LRU cache preventing redundant PackageManager IPC & Bitmap churn during scrolling
+    private val iconCache = LruCache<String, ImageBitmap>(120)
+
+    fun getCachedAppIcon(packageName: String, sizePx: Int = 96): ImageBitmap? {
+        return iconCache.get("$packageName:$sizePx")
+    }
 
     /**
      * Queries all launchable user apps on the phone (Play-compliant LAUNCHER <queries> intent).
@@ -75,6 +85,14 @@ object OpenAppPicker {
             drawable.draw(canvas)
             bitmap
         }.getOrNull()
+    }
+
+    fun loadAppIconImageBitmap(context: Context, packageName: String, sizePx: Int = 96): ImageBitmap? {
+        val key = "$packageName:$sizePx"
+        iconCache.get(key)?.let { return it }
+        val loaded = loadAppIconBitmap(context, packageName, sizePx)?.asImageBitmap() ?: return null
+        iconCache.put(key, loaded)
+        return loaded
     }
 
     /**

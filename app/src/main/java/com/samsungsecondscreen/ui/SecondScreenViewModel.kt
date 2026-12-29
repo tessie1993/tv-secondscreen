@@ -2,7 +2,9 @@ package com.samsungsecondscreen.ui
 
 import android.app.Application
 import android.os.SystemClock
-import androidx.compose.runtime.Immutable
+import androidx.compose.ui.util.packInts
+import androidx.compose.ui.util.unpackInt1
+import androidx.compose.ui.util.unpackInt2
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.samsungsecondscreen.apps.LaunchableApp
@@ -20,6 +22,7 @@ import com.samsungsecondscreen.tv.SamsungTvDiscovery
 import com.samsungsecondscreen.tv.TvConnectionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +36,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
 
-@Immutable
 data class MainUiState(
     val displayState: SecondScreenState = SecondScreenState(),
     val discoveredTvs: List<SamsungTvDevice> = emptyList(),
@@ -74,11 +76,13 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     private val _cursorState = MutableStateFlow(CursorState())
     val cursorState: StateFlow<CursorState> = _cursorState.asStateFlow()
 
+    // Single conflated primitive channel: 0 per-frame coroutine allocations, strictly in-order, never drops final coordinate
+    private val pointerChannel = Channel<Long>(Channel.CONFLATED)
+
     private var scanJob: Job? = null
     private var subnetScanJob: Job? = null
     private var launchJob: Job? = null
     private var lastAutoStartMs: Long = 0L
-    private var lastPointerSendMs: Long = 0L
     private var lastScrollKeyMs: Long = 0L
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -123,10 +127,22 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     )
 
     init {
+        startPointerPump()
         refreshEnvironmentState()
         loadLaunchableApps()
         startScreencastService()
         scanForSamsungTvs()
+    }
+
+    private fun startPointerPump() {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (packed in pointerChannel) {
+                val px = unpackInt1(packed)
+                val py = unpackInt2(packed)
+                remote.sendMouseMove(px, py)
+                delay(16L) // ~60Hz pacing without ever dropping the final resting coordinate
+            }
+        }
     }
 
     fun refreshEnvironmentState() {
@@ -237,11 +253,12 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
             var launchedOnTv = 0
             nonNullSlots.forEachIndexed { order, (slotIdx, app) ->
                 if (order > 0) delay(360L)
+                val currentDisplayId = SecondScreenSession.state.value.connectedDisplayId ?: return@forEachIndexed
                 val slotBounds = boundsList[slotIdx]
                 val ok = OpenAppPicker.launchAppInTvSlot(
                     context = getApplication(),
                     packageName = app.packageName,
-                    tvDisplayId = tvDisplayId,
+                    tvDisplayId = currentDisplayId,
                     bounds = slotBounds,
                     adjacent = order > 0
                 )
@@ -299,18 +316,21 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
         _trackpadSensitivity.value = sensitivity.coerceIn(0.5f, 2.5f)
     }
 
-    private fun resolveTvPointerResolution(): Pair<Int, Int> {
+    private fun resolveTvPointerResolution(): Long {
         val tvRes = _selectedTv.value?.resolution.orEmpty()
         val parts = tvRes.lowercase().split("x")
         if (parts.size == 2) {
             val w = parts[0].trim().toIntOrNull()
             val h = parts[1].trim().toIntOrNull()
             if (w != null && h != null && w >= 640 && h >= 480) {
-                return w to h
+                return packInts(w, h)
             }
         }
         val ds = SecondScreenSession.state.value
-        return ds.connectedDisplayWidth.coerceAtLeast(1280) to ds.connectedDisplayHeight.coerceAtLeast(720)
+        return packInts(
+            ds.connectedDisplayWidth.coerceAtLeast(1280),
+            ds.connectedDisplayHeight.coerceAtLeast(720)
+        )
     }
 
     fun moveTrackpadPointer(deltaXNormalized: Float, deltaYNormalized: Float) {
@@ -328,24 +348,20 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
             next
         }
 
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastPointerSendMs < 16L) return // ~60Hz conflation
-        lastPointerSendMs = now
-
-        val (tvW, tvH) = resolveTvPointerResolution()
+        val packedRes = resolveTvPointerResolution()
+        val tvW = unpackInt1(packedRes)
+        val tvH = unpackInt2(packedRes)
         val px = (next.x * tvW).toInt().coerceIn(0, tvW)
         val py = (next.y * tvH).toInt().coerceIn(0, tvH)
-        viewModelScope.launch(Dispatchers.IO) {
-            remote.sendMouseMove(px, py)
-        }
+        pointerChannel.trySend(packInts(px, py))
     }
 
     fun recenterTrackpadPointer() {
         _cursorState.update { it.copy(x = 0.5f, y = 0.5f, lastDirectionLabel = "Centered") }
-        val (tvW, tvH) = resolveTvPointerResolution()
-        viewModelScope.launch(Dispatchers.IO) {
-            remote.sendMouseMove(tvW / 2, tvH / 2)
-        }
+        val packedRes = resolveTvPointerResolution()
+        val tvW = unpackInt1(packedRes)
+        val tvH = unpackInt2(packedRes)
+        pointerChannel.trySend(packInts(tvW / 2, tvH / 2))
     }
 
     fun trackpadPrimaryClick() {
@@ -381,9 +397,9 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun trackpadScrollVertical(deltaY: Float) {
-        if (abs(deltaY) < 4f) return
+        if (abs(deltaY) < 0.5f) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastScrollKeyMs < 130L) return
+        if (now - lastScrollKeyMs < 110L) return
         lastScrollKeyMs = now
         val key = if (deltaY > 0f) SamsungRemoteKey.DOWN else SamsungRemoteKey.UP
         _cursorState.update { it.copy(lastDirectionLabel = if (deltaY > 0f) "Scroll Down" else "Scroll Up") }
@@ -490,7 +506,8 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     }
 
     override fun onCleared() {
-        remote.disconnect()
+        pointerChannel.close()
+        remote.close()
         super.onCleared()
     }
 }

@@ -92,25 +92,38 @@ fun TvRemoteTab(
                     color = if (isConnected) EmeraldLive else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Button(
                         onClick = onOpenWirelessCast,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Screencast", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Cast TV", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    FilledTonalButton(onClick = onOpenBluetoothSettings) {
-                        Text("Mouse/KB")
+                    FilledTonalButton(
+                        onClick = onOpenBluetoothSettings,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Mouse/KB", maxLines = 1)
                     }
                     if (isConnected) {
-                        OutlinedButton(onClick = onDisconnectTv) {
-                            Text("Unlink")
+                        OutlinedButton(
+                            onClick = onDisconnectTv,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("Unlink", maxLines = 1)
                         }
                     } else if (state.selectedTv != null) {
-                        FilledTonalButton(onClick = onReconnectTv) {
-                            Text("Retry")
+                        FilledTonalButton(
+                            onClick = onReconnectTv,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("Retry", maxLines = 1)
                         }
                     }
                 }

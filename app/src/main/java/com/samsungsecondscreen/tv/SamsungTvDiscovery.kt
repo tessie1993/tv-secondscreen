@@ -179,10 +179,14 @@ class SamsungTvDiscovery(
 
     /**
      * Probes a single IP address for a Samsung Smart TV REST API (`:8001/api/v2/`).
+     * Immediately cancels the underlying OkHttp socket if the calling coroutine is cancelled.
      */
     suspend fun probeSamsungTv(ipAddress: String): SamsungTvDevice? = withContext(Dispatchers.IO) {
         val cleanIp = ipAddress.trim()
         if (cleanIp.isBlank()) return@withContext null
+        if (!LanTofuCertificatePinner.isPrivateLanHost(cleanIp) && cleanIp != "127.0.0.1") {
+            return@withContext null
+        }
 
         val request = Request.Builder()
             .url("http://$cleanIp:8001/api/v2/")
@@ -190,7 +194,7 @@ class SamsungTvDiscovery(
             .build()
 
         runCatching {
-            httpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(request).awaitResponse().use { response ->
                 if (!response.isSuccessful) return@use null
                 val body = response.body?.string().orEmpty()
                 parseSamsungInfoJson(cleanIp, body)
@@ -224,7 +228,7 @@ class SamsungTvDiscovery(
                                 .get()
                                 .build()
                             runCatching {
-                                fastClient.newCall(req).execute().use { resp ->
+                                fastClient.newCall(req).awaitResponse().use { resp ->
                                     if (!resp.isSuccessful) return@use null
                                     val body = resp.body?.string().orEmpty()
                                     parseSamsungInfoJson(candidate, body)
@@ -234,5 +238,25 @@ class SamsungTvDiscovery(
                     }
                 }.awaitAll().filterNotNull().sortedByDescending { it.isSeries7 }
             }
+        }
+
+    private suspend fun okhttp3.Call.awaitResponse(): okhttp3.Response =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { runCatching { cancel() } }
+            enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) {
+                        cont.resumeWith(Result.failure(e))
+                    }
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    if (cont.isActive) {
+                        cont.resumeWith(Result.success(response))
+                    } else {
+                        response.close()
+                    }
+                }
+            })
         }
 }
