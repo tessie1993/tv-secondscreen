@@ -78,6 +78,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.enforceViewMethodsCalledOnMainThread", "true")
+                it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
             }
         }
     }
