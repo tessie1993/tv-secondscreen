@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,16 +39,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.samsungsecondscreen.tv.SamsungRemoteKey
 import com.samsungsecondscreen.ui.screens.ExtendWorkspaceTab
 import com.samsungsecondscreen.ui.screens.LinkTvTab
+import com.samsungsecondscreen.ui.screens.TrackpadTab
 import com.samsungsecondscreen.ui.screens.TvRemoteTab
 import com.samsungsecondscreen.ui.theme.CoralError
 import com.samsungsecondscreen.ui.theme.ElectricBlue
 
 private val NavItems = listOf(
     "Split Apps" to Icons.Default.ViewColumn,
+    "Trackpad" to Icons.Default.TouchApp,
     "Screencast" to Icons.Default.CastConnected,
-    "Tizen Remote" to Icons.Default.SettingsRemote
+    "Remote" to Icons.Default.SettingsRemote
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,7 +150,24 @@ fun MainScreen(
                             onOpenBluetoothSettings = onOpenBluetoothSettings
                         )
 
-                        1 -> LinkTvTab(
+                        1 -> TrackpadTab(
+                            state = uiState,
+                            cursorStateFlow = viewModel.cursorState,
+                            onSetTrackpadMode = viewModel::setTrackpadMode,
+                            onSetSensitivity = viewModel::setTrackpadSensitivity,
+                            onMovePointer = viewModel::moveTrackpadPointer,
+                            onRecenterPointer = viewModel::recenterTrackpadPointer,
+                            onPrimaryClick = viewModel::trackpadPrimaryClick,
+                            onSecondaryClickOrBack = viewModel::trackpadSecondaryClickOrBack,
+                            onSwipeDirection = viewModel::trackpadSwipeDirection,
+                            onScrollVertical = viewModel::trackpadScrollVertical,
+                            onSendHome = { viewModel.sendRemoteKey(SamsungRemoteKey.HOME) },
+                            onSendKeyboardText = viewModel::sendTvKeyboardText,
+                            onSendEnter = { viewModel.sendRemoteKey(SamsungRemoteKey.ENTER) },
+                            onReconnectTv = viewModel::reconnectSelectedTv
+                        )
+
+                        2 -> LinkTvTab(
                             state = uiState,
                             onStartService = viewModel::startScreencastService,
                             onStopService = viewModel::stopScreencastService,
@@ -159,7 +180,7 @@ fun MainScreen(
                             onOpenDeveloperOptions = onOpenDeveloperOptions
                         )
 
-                        2 -> TvRemoteTab(
+                        3 -> TvRemoteTab(
                             state = uiState,
                             onSendKey = viewModel::sendRemoteKey,
                             onOpenWirelessCast = onOpenWirelessCastSettings,

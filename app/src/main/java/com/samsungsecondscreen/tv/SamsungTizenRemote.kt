@@ -115,6 +115,52 @@ class SamsungTizenRemote(
             }.toString()
         }
 
+        fun buildMouseMovePayload(x: Int, y: Int, timestampMs: Long = System.currentTimeMillis()): String {
+            return JSONObject().apply {
+                put("method", "ms.remote.control")
+                put("params", JSONObject().apply {
+                    put("Cmd", "Move")
+                    put("Position", JSONObject().apply {
+                        put("x", x)
+                        put("y", y)
+                        put("Time", timestampMs.toString())
+                    })
+                    put("TypeOfRemote", "ProcessMouseDevice")
+                })
+            }.toString()
+        }
+
+        fun buildMouseClickPayload(rightClick: Boolean = false): String {
+            return JSONObject().apply {
+                put("method", "ms.remote.control")
+                put("params", JSONObject().apply {
+                    put("Cmd", if (rightClick) "RightClick" else "LeftClick")
+                    put("TypeOfRemote", "ProcessMouseDevice")
+                })
+            }.toString()
+        }
+
+        fun buildInputStringPayload(text: String): String {
+            val encoded = encodeAppName(text)
+            return JSONObject().apply {
+                put("method", "ms.remote.control")
+                put("params", JSONObject().apply {
+                    put("Cmd", encoded)
+                    put("DataOfCmd", "base64")
+                    put("TypeOfRemote", "SendInputString")
+                })
+            }.toString()
+        }
+
+        fun buildInputEndPayload(): String {
+            return JSONObject().apply {
+                put("method", "ms.remote.control")
+                put("params", JSONObject().apply {
+                    put("TypeOfRemote", "SendInputEnd")
+                })
+            }.toString()
+        }
+
         fun buildWakeOnLanPacket(macAddress: String): ByteArray {
             val hexBytes = macAddress
                 .trim()
@@ -310,6 +356,25 @@ class SamsungTizenRemote(
     fun sendKey(key: SamsungRemoteKey): Boolean {
         val ws = webSocket ?: return false
         return ws.send(buildRemoteKeyPayload(key))
+    }
+
+    fun sendMouseMove(x: Int, y: Int): Boolean {
+        val ws = webSocket ?: return false
+        return ws.send(buildMouseMovePayload(x, y))
+    }
+
+    fun sendMouseClick(rightClick: Boolean = false): Boolean {
+        val ws = webSocket ?: return false
+        return ws.send(buildMouseClickPayload(rightClick))
+    }
+
+    fun sendInputText(text: String): Boolean {
+        val ws = webSocket ?: return false
+        val sent = ws.send(buildInputStringPayload(text))
+        if (sent) {
+            ws.send(buildInputEndPayload())
+        }
+        return sent
     }
 
     suspend fun wakeTv(macAddress: String, tvIpAddress: String? = null): Boolean =

@@ -7,7 +7,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.samsungsecondscreen.apps.LaunchableApp
 import com.samsungsecondscreen.apps.OpenAppPicker
+import com.samsungsecondscreen.display.CursorState
 import com.samsungsecondscreen.display.SecondScreenState
+import com.samsungsecondscreen.display.TrackpadMode
 import com.samsungsecondscreen.net.NetworkUtils
 import com.samsungsecondscreen.service.SecondScreenService
 import com.samsungsecondscreen.service.SecondScreenSession
@@ -22,11 +24,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.hypot
 
 @Immutable
 data class MainUiState(
@@ -42,7 +47,9 @@ data class MainUiState(
     val recentApps: List<LaunchableApp> = emptyList(),
     val isLoadingApps: Boolean = false,
     val isFreeformFlagEnabled: Boolean = false,
-    val launchFeedback: String? = null
+    val launchFeedback: String? = null,
+    val trackpadMode: TrackpadMode = TrackpadMode.TV_POINTER,
+    val trackpadSensitivity: Float = 1.35f
 )
 
 class SecondScreenViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,11 +67,19 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     private val _isLoadingApps = MutableStateFlow(false)
     private val _isFreeformFlagEnabled = MutableStateFlow(false)
     private val _launchFeedback = MutableStateFlow<String?>(null)
+    private val _trackpadMode = MutableStateFlow(TrackpadMode.TV_POINTER)
+    private val _trackpadSensitivity = MutableStateFlow(1.35f)
+
+    // High-frequency pointer state kept strictly separate from MainUiState for 0Hz full-screen recomposition!
+    private val _cursorState = MutableStateFlow(CursorState())
+    val cursorState: StateFlow<CursorState> = _cursorState.asStateFlow()
 
     private var scanJob: Job? = null
     private var subnetScanJob: Job? = null
     private var launchJob: Job? = null
     private var lastAutoStartMs: Long = 0L
+    private var lastPointerSendMs: Long = 0L
+    private var lastScrollKeyMs: Long = 0L
 
     val uiState: StateFlow<MainUiState> = combine(
         SecondScreenSession.state,
@@ -79,7 +94,9 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
         _recentApps,
         _isLoadingApps,
         _isFreeformFlagEnabled,
-        _launchFeedback
+        _launchFeedback,
+        _trackpadMode,
+        _trackpadSensitivity
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         MainUiState(
@@ -95,7 +112,9 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
             recentApps = values[9] as List<LaunchableApp>,
             isLoadingApps = values[10] as Boolean,
             isFreeformFlagEnabled = values[11] as Boolean,
-            launchFeedback = values[12] as String?
+            launchFeedback = values[12] as String?,
+            trackpadMode = values[13] as TrackpadMode,
+            trackpadSensitivity = values[14] as Float
         )
     }.stateIn(
         scope = viewModelScope,
@@ -177,10 +196,6 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /**
-     * Launches all assigned real Android apps side-by-side onto the Samsung 7 TV wireless display
-     * using exact non-overlapping [ActivityOptions.setLaunchBounds] + [ActivityOptions.setLaunchDisplayId].
-     */
     fun launchAllSplitAppsOnTv() {
         val ds = SecondScreenSession.state.value
         val activeSlots = ds.slotApps.take(ds.splitCount.coerceIn(1, 3))
@@ -192,7 +207,6 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
             return
         }
 
-        // Always hide standby dock so real Android apps render completely unobstructed on the TV
         SecondScreenSession.setStandbyDockEnabled(false)
 
         val tvDisplayId = ds.connectedDisplayId
@@ -205,7 +219,6 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
         launchJob?.cancel()
         launchJob = viewModelScope.launch {
             if (tvDisplayId == null) {
-                // No external presentation display attached yet -> launch split on phone (mirrored to TV)
                 var launched = 0
                 nonNullSlots.forEachIndexed { order, (_, app) ->
                     if (order > 0) delay(320L)
@@ -273,6 +286,119 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
             "Opened ${app.label} in TV Screen ${slotIndex + 1} (${bounds.resolutionLabel()})"
         } else {
             "Could not launch ${app.label} on TV display"
+        }
+    }
+
+    // --- Improved Dual-Mode Trackpad (Samsung Tizen Pointer + Swipe D-Pad + TV Keyboard) ---
+
+    fun setTrackpadMode(mode: TrackpadMode) {
+        _trackpadMode.value = mode
+    }
+
+    fun setTrackpadSensitivity(sensitivity: Float) {
+        _trackpadSensitivity.value = sensitivity.coerceIn(0.5f, 2.5f)
+    }
+
+    private fun resolveTvPointerResolution(): Pair<Int, Int> {
+        val tvRes = _selectedTv.value?.resolution.orEmpty()
+        val parts = tvRes.lowercase().split("x")
+        if (parts.size == 2) {
+            val w = parts[0].trim().toIntOrNull()
+            val h = parts[1].trim().toIntOrNull()
+            if (w != null && h != null && w >= 640 && h >= 480) {
+                return w to h
+            }
+        }
+        val ds = SecondScreenSession.state.value
+        return ds.connectedDisplayWidth.coerceAtLeast(1280) to ds.connectedDisplayHeight.coerceAtLeast(720)
+    }
+
+    fun moveTrackpadPointer(deltaXNormalized: Float, deltaYNormalized: Float) {
+        val sensitivity = _trackpadSensitivity.value
+        val speed = hypot(deltaXNormalized.toDouble(), deltaYNormalized.toDouble()).toFloat()
+        // Gentle velocity acceleration: slow drags = precision, fast flicks = full-TV glide
+        val accel = (1f + (speed * 6.5f).coerceAtMost(1.35f)) * sensitivity
+        var next = CursorState()
+        _cursorState.update { cur ->
+            next = cur.copy(
+                x = (cur.x + deltaXNormalized * accel).coerceIn(0f, 1f),
+                y = (cur.y + deltaYNormalized * accel).coerceIn(0f, 1f),
+                lastDirectionLabel = null
+            )
+            next
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPointerSendMs < 16L) return // ~60Hz conflation
+        lastPointerSendMs = now
+
+        val (tvW, tvH) = resolveTvPointerResolution()
+        val px = (next.x * tvW).toInt().coerceIn(0, tvW)
+        val py = (next.y * tvH).toInt().coerceIn(0, tvH)
+        viewModelScope.launch(Dispatchers.IO) {
+            remote.sendMouseMove(px, py)
+        }
+    }
+
+    fun recenterTrackpadPointer() {
+        _cursorState.update { it.copy(x = 0.5f, y = 0.5f, lastDirectionLabel = "Centered") }
+        val (tvW, tvH) = resolveTvPointerResolution()
+        viewModelScope.launch(Dispatchers.IO) {
+            remote.sendMouseMove(tvW / 2, tvH / 2)
+        }
+    }
+
+    fun trackpadPrimaryClick() {
+        _cursorState.update { it.copy(clickPulse = it.clickPulse + 1) }
+        val mode = _trackpadMode.value
+        viewModelScope.launch(Dispatchers.IO) {
+            if (mode == TrackpadMode.TV_POINTER) {
+                remote.sendMouseClick(rightClick = false)
+            } else {
+                remote.sendKey(SamsungRemoteKey.ENTER)
+            }
+        }
+    }
+
+    fun trackpadSecondaryClickOrBack() {
+        val mode = _trackpadMode.value
+        viewModelScope.launch(Dispatchers.IO) {
+            if (mode == TrackpadMode.TV_POINTER) {
+                if (!remote.sendMouseClick(rightClick = true)) {
+                    remote.sendKey(SamsungRemoteKey.RETURN)
+                }
+            } else {
+                remote.sendKey(SamsungRemoteKey.RETURN)
+            }
+        }
+    }
+
+    fun trackpadSwipeDirection(key: SamsungRemoteKey) {
+        _cursorState.update { it.copy(lastDirectionLabel = key.label) }
+        viewModelScope.launch(Dispatchers.IO) {
+            remote.sendKey(key)
+        }
+    }
+
+    fun trackpadScrollVertical(deltaY: Float) {
+        if (abs(deltaY) < 4f) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScrollKeyMs < 130L) return
+        lastScrollKeyMs = now
+        val key = if (deltaY > 0f) SamsungRemoteKey.DOWN else SamsungRemoteKey.UP
+        _cursorState.update { it.copy(lastDirectionLabel = if (deltaY > 0f) "Scroll Down" else "Scroll Up") }
+        viewModelScope.launch(Dispatchers.IO) {
+            remote.sendKey(key)
+        }
+    }
+
+    fun sendTvKeyboardText(text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val sent = remote.sendInputText(text)
+            if (!sent) {
+                _launchFeedback.value = "Pair your Samsung 7 TV in Screencast tab to send keyboard text."
+            }
         }
     }
 
@@ -351,7 +477,9 @@ class SecondScreenViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun sendRemoteKey(key: SamsungRemoteKey) {
-        remote.sendKey(key)
+        viewModelScope.launch(Dispatchers.IO) {
+            remote.sendKey(key)
+        }
     }
 
     fun wakeTv(tv: SamsungTvDevice) {
