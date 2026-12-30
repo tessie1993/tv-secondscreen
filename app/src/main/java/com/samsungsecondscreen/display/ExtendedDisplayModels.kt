@@ -4,15 +4,43 @@ import androidx.compose.runtime.Immutable
 import com.samsungsecondscreen.apps.LaunchableApp
 
 enum class TrackpadMode(val label: String, val hint: String) {
-    TV_POINTER(
-        label = "TV Mouse",
-        hint = "1-finger move • Tap click • 2-finger tap Back • 2-finger scroll"
+    CAST_POINTER(
+        label = "TV Cast Mouse",
+        hint = "1-finger move cursor across Screens 1–3 • Tap click • 2-finger scroll active screen"
+    ),
+    BLUETOOTH_HID(
+        label = "BT Mouse",
+        hint = "Real Bluetooth hardware mouse & scroll wheel for Samsung TV (no browser needed)"
     ),
     SWIPE_DPAD(
-        label = "Swipe D-Pad",
-        hint = "Swipe any direction to navigate • Tap OK • 2-finger tap Back"
+        label = "Tizen D-Pad",
+        hint = "Swipe any direction for Samsung TV menus • Tap OK • 2-finger tap Back"
     )
 }
+
+enum class CastOptionMode(val label: String, val subtitle: String) {
+    EXTENDED_MULTI_APP(
+        label = "Extended TV",
+        subtitle = "Place 1, 2, or 3 apps side-by-side on secondary TV display"
+    ),
+    MIRROR_SPLIT(
+        label = "Mirror Split",
+        subtitle = "Launch split apps on mirrored display (works without Desktop Mode)"
+    ),
+    WIRED_USB_HDMI(
+        label = "USB-C / HDMI",
+        subtitle = "Auto-detects wired DisplayPort/HDMI TV & external monitors"
+    )
+}
+
+@Immutable
+data class CastRouteItem(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isSelected: Boolean,
+    val isConnecting: Boolean = false
+)
 
 @Immutable
 data class CursorState(
@@ -32,7 +60,8 @@ data class SecondScreenState(
     val connectedDisplayRefreshHz: Int = 60,
     val splitCount: Int = 2,
     val slotApps: List<LaunchableApp?> = listOf(null, null, null),
-    val showStandbyDockOnTv: Boolean = false,
+    val castMode: CastOptionMode = CastOptionMode.EXTENDED_MULTI_APP,
+    val availableCastRoutes: List<CastRouteItem> = emptyList(),
     val lastError: String? = null
 ) {
     val isWirelessDisplayConnected: Boolean

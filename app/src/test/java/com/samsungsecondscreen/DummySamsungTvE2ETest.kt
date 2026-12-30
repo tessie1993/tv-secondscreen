@@ -37,7 +37,7 @@ import java.util.Base64
 
 /**
  * Full end-to-end tests exercising the real app stack (Discovery REST, RFC 1918 TLS TOFU pinning,
- * Tizen WebSocket pairing/tokens, Remote keys, Trackpad ProcessMouseDevice, TV Keyboard input,
+ * Tizen WebSocket pairing/tokens, Remote keys, D-Pad navigation, TV Keyboard input,
  * legacy port 8001 fallback, MITM cert rejection, and live Compose UI tabs) against a real live
  * [DummySamsung7TvServer] speaking Samsung Tizen protocols over real TCP/TLS sockets.
  */
@@ -69,7 +69,7 @@ class DummySamsungTvE2ETest {
     }
 
     @Test
-    fun fullEndToEnd_Discovery_TlsTofuPairing_TokenReuse_Remote_Trackpad_AndKeyboardOnDummyTv() = runBlocking {
+    fun fullEndToEnd_Discovery_TlsTofuPairing_TokenReuse_Remote_AndKeyboardOnDummyTv() = runBlocking {
         val lanIp = DummySamsung7TvServer.findLocalRfc1918Ip()
         assertTrue("Expected RFC 1918 LAN IP for full TLS TOFU test, got $lanIp", LanTofuCertificatePinner.isPrivateLanHost(lanIp))
 
@@ -106,31 +106,18 @@ class DummySamsungTvE2ETest {
                 // Token issued by Dummy TV must be saved automatically
                 assertEquals("dummy-tizen-token-7000", remote.getSavedToken(lanIp))
 
-                // 3. REAL Remote Key Command over TLS WebSocket
+                // 3. REAL Remote Key Commands over TLS WebSocket
                 assertTrue(remote.sendKey(SamsungRemoteKey.VOL_UP))
                 val keyMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()) { "Dummy TV did not receive VOL_UP" })
                 assertEquals("ms.remote.control", keyMsg.getString("method"))
                 assertEquals("SendRemoteKey", keyMsg.getJSONObject("params").getString("TypeOfRemote"))
                 assertEquals("KEY_VOLUP", keyMsg.getJSONObject("params").getString("DataOfCmd"))
 
-                // 4. REAL Trackpad Mouse Move + LeftClick + RightClick over TLS WebSocket
-                assertTrue(remote.sendMouseMove(1920, 1080))
-                val moveMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()) { "Dummy TV did not receive Mouse Move" })
-                val moveParams = moveMsg.getJSONObject("params")
-                assertEquals("ProcessMouseDevice", moveParams.getString("TypeOfRemote"))
-                assertEquals("Move", moveParams.getString("Cmd"))
-                assertEquals(1920, moveParams.getJSONObject("Position").getInt("x"))
-                assertEquals(1080, moveParams.getJSONObject("Position").getInt("y"))
+                assertTrue(remote.sendKey(SamsungRemoteKey.DOWN))
+                val downMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()) { "Dummy TV did not receive DOWN" })
+                assertEquals("KEY_DOWN", downMsg.getJSONObject("params").getString("DataOfCmd"))
 
-                assertTrue(remote.sendMouseClick(rightClick = false))
-                val leftClickMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()))
-                assertEquals("LeftClick", leftClickMsg.getJSONObject("params").getString("Cmd"))
-
-                assertTrue(remote.sendMouseClick(rightClick = true))
-                val rightClickMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()))
-                assertEquals("RightClick", rightClickMsg.getJSONObject("params").getString("Cmd"))
-
-                // 5. REAL Direct TV Keyboard Input (SendInputString + SendInputEnd)
+                // 4. REAL Direct TV Keyboard Input (SendInputString + SendInputEnd)
                 assertTrue(remote.sendInputText("Samsung 7 Works!"))
                 val inputMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()))
                 assertEquals("SendInputString", inputMsg.getJSONObject("params").getString("TypeOfRemote"))
@@ -143,7 +130,7 @@ class DummySamsungTvE2ETest {
                 val endMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()))
                 assertEquals("SendInputEnd", endMsg.getJSONObject("params").getString("TypeOfRemote"))
 
-                // 6. Reconnect reuses both pinned TLS cert AND saved pairing token in URL!
+                // 5. Reconnect reuses both pinned TLS cert AND saved pairing token in URL!
                 remote.disconnect()
                 awaitConnectionState(remote, TvConnectionState.DISCONNECTED)
 
@@ -162,7 +149,7 @@ class DummySamsungTvE2ETest {
     }
 
     @Test
-    fun liveComposeUi_TrackpadAndRemoteTabs_DriveRealDummySamsungTvOverTls() {
+    fun liveComposeUi_TrackpadDpadAndKeyboard_DriveRealDummySamsungTvOverTls() {
         val lanIp = DummySamsung7TvServer.findLocalRfc1918Ip()
 
         DummySamsung7TvServer(
@@ -191,7 +178,7 @@ class DummySamsungTvE2ETest {
 
                 val cursorFlow = MutableStateFlow(CursorState(x = 0.5f, y = 0.5f))
 
-                // Wire REAL TrackpadTab Compose UI straight into live SamsungTizenRemote -> live Dummy TV!
+                // Wire REAL TrackpadTab Compose UI (Tizen D-Pad & Keyboard) straight into live SamsungTizenRemote -> live Dummy TV!
                 composeRule.setContent {
                     SamsungSecondScreenTheme {
                         TrackpadTab(
@@ -199,36 +186,37 @@ class DummySamsungTvE2ETest {
                                 displayState = SecondScreenState(splitCount = 2),
                                 selectedTv = tv,
                                 tvConnectionState = TvConnectionState.CONNECTED,
-                                trackpadMode = TrackpadMode.TV_POINTER
+                                trackpadMode = TrackpadMode.SWIPE_DPAD
                             ),
                             cursorStateFlow = cursorFlow,
                             onSetTrackpadMode = {},
                             onSetSensitivity = {},
                             onMovePointer = { _, _ -> },
-                            onRecenterPointer = { remote.sendMouseMove(1920, 1080) },
-                            onPrimaryClick = { remote.sendMouseClick(rightClick = false) },
-                            onSecondaryClickOrBack = { remote.sendMouseClick(rightClick = true) },
+                            onRecenterPointer = {},
+                            onFocusScreenPointer = {},
+                            onSelectAudioScreen = {},
+                            onPrimaryClick = { remote.sendKey(SamsungRemoteKey.ENTER) },
+                            onSecondaryClickOrBack = { remote.sendKey(SamsungRemoteKey.RETURN) },
                             onSwipeDirection = { remote.sendKey(it) },
                             onScrollVertical = {},
                             onSendHome = { remote.sendKey(SamsungRemoteKey.HOME) },
                             onSendKeyboardText = { remote.sendInputText(it) },
                             onSendEnter = { remote.sendKey(SamsungRemoteKey.ENTER) },
+                            onOpenAccessibilitySettings = {},
+                            onRequestBluetoothHid = {},
+                            onConnectBtHost = {},
+                            onDisconnectBtHost = {},
                             onReconnectTv = {}
                         )
                     }
                 }
 
-                // Perform real Compose UI clicks & keyboard input
-                composeRule.onNodeWithText("Center").assertIsDisplayed().performClick()
-                val centerMsg = JSONObject(requireNotNull(dummyTv.awaitMessage()))
-                assertEquals("Move", centerMsg.getJSONObject("params").getString("Cmd"))
-                assertEquals(1920, centerMsg.getJSONObject("params").getJSONObject("Position").getInt("x"))
+                // Perform real Compose UI clicks & keyboard input (no browser-only ProcessMouseDevice)
+                composeRule.onNodeWithText("OK / Select").assertIsDisplayed().performClick()
+                assertEquals("KEY_ENTER", JSONObject(requireNotNull(dummyTv.awaitMessage())).getJSONObject("params").getString("DataOfCmd"))
 
-                composeRule.onNodeWithText("Left Click").performClick()
-                assertEquals("LeftClick", JSONObject(requireNotNull(dummyTv.awaitMessage())).getJSONObject("params").getString("Cmd"))
-
-                composeRule.onNodeWithText("Right").performClick()
-                assertEquals("RightClick", JSONObject(requireNotNull(dummyTv.awaitMessage())).getJSONObject("params").getString("Cmd"))
+                composeRule.onNodeWithText("Back").performClick()
+                assertEquals("KEY_RETURN", JSONObject(requireNotNull(dummyTv.awaitMessage())).getJSONObject("params").getString("DataOfCmd"))
 
                 composeRule.onNodeWithContentDescription("Home").performClick()
                 assertEquals("KEY_HOME", JSONObject(requireNotNull(dummyTv.awaitMessage())).getJSONObject("params").getString("DataOfCmd"))

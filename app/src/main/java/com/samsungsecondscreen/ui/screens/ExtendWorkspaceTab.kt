@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bluetooth
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
@@ -46,8 +49,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -97,7 +101,11 @@ fun ExtendWorkspaceTab(
     onSwapSlots: (Int, Int) -> Unit,
     onLaunchAllOnTv: () -> Unit,
     onLaunchSlotOnTv: (Int) -> Unit,
-    onToggleStandbyDock: (Boolean) -> Unit,
+    onSelectAudioScreen: (Int) -> Unit,
+    onSetVolume: (Float) -> Unit,
+    onToggleMute: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onOpenAudioOutputSwitcher: () -> Unit,
     onRefreshApps: () -> Unit,
     onOpenWirelessCastSettings: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
@@ -105,6 +113,7 @@ fun ExtendWorkspaceTab(
 ) {
     val context = LocalContext.current
     val ds = state.displayState
+    val audio = state.audioState
     var pickingForSlot by rememberSaveable { mutableIntStateOf(-1) }
 
     val splitBounds = remember(ds.connectedDisplayWidth, ds.connectedDisplayHeight, ds.splitCount) {
@@ -146,7 +155,7 @@ fun ExtendWorkspaceTab(
                                 text = if (ds.isWirelessDisplayConnected) {
                                     ds.connectedDisplayName ?: "Samsung TV Connected"
                                 } else {
-                                    "Connect TV Screencast / DeX"
+                                    "Connect TV Cast / HDMI"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
@@ -156,9 +165,11 @@ fun ExtendWorkspaceTab(
                             )
                             Text(
                                 text = ds.connectedDisplayInfo
-                                    ?: "Connect via Smart View / Wireless Cast to place real apps on TV",
+                                    ?: "Mode: ${ds.castMode.label} • Tap Cast to link your TV",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -171,7 +182,7 @@ fun ExtendWorkspaceTab(
                         ) {
                             Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Cast")
+                            Text("Cast", maxLines = 1)
                         }
                     }
                 }
@@ -201,8 +212,8 @@ fun ExtendWorkspaceTab(
                 Text(
                     text = when (ds.splitCount) {
                         1 -> "1 App Fullscreen (${splitBounds[0].resolutionLabel()})"
-                        2 -> "2 Apps Split Screen (${splitBounds[0].resolutionLabel()} each)"
-                        else -> "3 Apps Side-by-Side Portrait (${splitBounds[0].resolutionLabel()} each)"
+                        2 -> "2 Apps Side-by-Side (${splitBounds[0].resolutionLabel()} each)"
+                        else -> "3 Apps Side-by-Side (${splitBounds[0].resolutionLabel()} each)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = SkyAccent
@@ -246,16 +257,10 @@ fun ExtendWorkspaceTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0xFF0A1020), ObsidianBg)
-                                )
-                            )
+                            .background(Brush.verticalGradient(listOf(Color(0xFF0A1020), ObsidianBg)))
                             .border(
                                 width = 2.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(Color(0xFF475569), Color(0xFF1E293B))
-                                ),
+                                brush = Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF1E293B))),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .padding(8.dp)
@@ -267,48 +272,62 @@ fun ExtendWorkspaceTab(
                             for (slotIdx in 0 until ds.splitCount) {
                                 val app = ds.slotApps.getOrNull(slotIdx)
                                 val bounds = splitBounds[slotIdx]
+                                val isSoundOwner = !audio.isMuted && audio.activeSoundSlotIndex == slotIdx
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (app != null) {
-                                                Brush.verticalGradient(
-                                                    listOf(Color(0xFF1A2C50), Color(0xFF101B33))
-                                                )
+                                                Brush.verticalGradient(listOf(Color(0xFF1A2C50), Color(0xFF101B33)))
                                             } else {
-                                                Brush.verticalGradient(
-                                                    listOf(SlateSurface, Color(0xFF0B1222))
-                                                )
+                                                Brush.verticalGradient(listOf(SlateSurface, Color(0xFF0B1222)))
                                             }
                                         )
                                         .border(
-                                            width = 1.dp,
-                                            color = if (app != null) SkyAccent.copy(alpha = 0.5f) else HairlineBorder,
+                                            width = if (isSoundOwner) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isSoundOwner -> EmeraldLive.copy(alpha = 0.85f)
+                                                app != null -> SkyAccent.copy(alpha = 0.5f)
+                                                else -> HairlineBorder
+                                            },
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
                                             if (state.installedApps.isEmpty()) onRefreshApps()
                                             pickingForSlot = slotIdx
                                         }
-                                        .padding(vertical = 12.dp, horizontal = 6.dp)
+                                        .padding(vertical = 10.dp, horizontal = 6.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text(
-                                            text = "Screen ${slotIdx + 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SkyAccent,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Text(
+                                                text = "Screen ${slotIdx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isSoundOwner) EmeraldLive else SkyAccent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (isSoundOwner) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = "Sound Active",
+                                                    tint = EmeraldLive,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(Modifier.height(8.dp))
                                         if (app != null) {
                                             AppIconBox(
                                                 context = context,
                                                 packageName = app.packageName,
-                                                modifier = Modifier.size(40.dp)
+                                                modifier = Modifier.size(38.dp)
                                             )
                                             Spacer(Modifier.height(6.dp))
                                             Text(
@@ -323,7 +342,7 @@ fun ExtendWorkspaceTab(
                                             Surface(
                                                 color = SlateSurfaceHigh,
                                                 shape = CircleShape,
-                                                modifier = Modifier.size(40.dp)
+                                                modifier = Modifier.size(38.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(Icons.Default.Add, contentDescription = "Pick App", tint = SkyAccent)
@@ -362,16 +381,13 @@ fun ExtendWorkspaceTab(
                             .height(3.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color.Transparent, Color(0xFF64748B), Color.Transparent)
-                                )
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF64748B), Color.Transparent))
                             )
                     )
                 }
 
                 Spacer(Modifier.height(16.dp))
 
-                // Signature Gradient Launch CTA
                 PremiumGradientButton(
                     onClick = onLaunchAllOnTv,
                     enabled = activeAssignedCount > 0,
@@ -393,7 +409,146 @@ fun ExtendWorkspaceTab(
             }
         }
 
-        // 3. Per-Slot Management Deck
+        // 3. Per-Screen Sound Source & Audio Output Mixer Card
+        item(key = "screen_audio_selector", contentType = "audio_card") {
+            PremiumGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentBorderColor = if (!audio.isMuted) EmeraldLive else null,
+                contentPadding = 16.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PER-SCREEN SOUND CONTROL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldLive
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Choose Active Audio Screen",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Output: ${audio.activeOutputName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAudioOutputSwitcher,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.SpeakerGroup, contentDescription = "Audio Output", tint = SkyAccent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Output", maxLines = 1)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (slotIdx in 0 until ds.splitCount) {
+                        val slotApp = ds.slotApps.getOrNull(slotIdx)
+                        val selected = !audio.isMuted && audio.activeSoundSlotIndex == slotIdx
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectAudioScreen(slotIdx) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldLive.copy(alpha = 0.22f),
+                                selectedLabelColor = EmeraldLive,
+                                selectedLeadingIconColor = EmeraldLive,
+                                containerColor = SlateSurface,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = HairlineBorder,
+                                selectedBorderColor = EmeraldLive.copy(alpha = 0.65f)
+                            ),
+                            leadingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = slotApp?.let { "S${slotIdx + 1}: ${it.label}" } ?: "Sound S${slotIdx + 1}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                    FilterChip(
+                        selected = audio.isMuted,
+                        onClick = { onSelectAudioScreen(-1) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AmberWarn.copy(alpha = 0.22f),
+                            selectedLabelColor = AmberWarn,
+                            selectedLeadingIconColor = AmberWarn,
+                            containerColor = SlateSurface,
+                            labelColor = TextSecondary
+                        ),
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Mute All", maxLines = 1) }
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(onClick = onToggleMute, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = if (audio.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Toggle Mute",
+                            tint = if (audio.isMuted) AmberWarn else EmeraldLive
+                        )
+                    }
+                    Slider(
+                        value = audio.volumePercent,
+                        onValueChange = onSetVolume,
+                        colors = SliderDefaults.colors(
+                            thumbColor = EmeraldLive,
+                            activeTrackColor = EmeraldLive,
+                            inactiveTrackColor = SlateSurfaceHigh
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = onTogglePlayPause,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Play/Pause", maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        // 4. Per-Slot Management Deck
         item(key = "configure_slots", contentType = "slot_config_card") {
             PremiumGlassCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -416,12 +571,17 @@ fun ExtendWorkspaceTab(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (slotIdx in 0 until ds.splitCount) {
                         val app = ds.slotApps.getOrNull(slotIdx)
+                        val isSoundOwner = !audio.isMuted && audio.activeSoundSlotIndex == slotIdx
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(SlateSurfaceElevated)
-                                .border(1.dp, HairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                                .border(
+                                    1.dp,
+                                    if (isSoundOwner) EmeraldLive.copy(alpha = 0.55f) else HairlineBorder.copy(alpha = 0.7f),
+                                    RoundedCornerShape(14.dp)
+                                )
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -459,14 +619,25 @@ fun ExtendWorkspaceTab(
                                 )
                             }
                             if (app != null) {
-                                IconButton(onClick = { onLaunchSlotOnTv(slotIdx) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Default.Tv, contentDescription = "Open Slot on TV", tint = EmeraldLive, modifier = Modifier.size(18.dp))
+                                IconButton(
+                                    onClick = { onSelectAudioScreen(slotIdx) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = "Sound from Screen ${slotIdx + 1}",
+                                        tint = if (isSoundOwner) EmeraldLive else TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(onClick = { onLaunchSlotOnTv(slotIdx) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Tv, contentDescription = "Open Slot on TV", tint = SkyAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (slotIdx < ds.splitCount - 1) {
                                 IconButton(
                                     onClick = { onSwapSlots(slotIdx, slotIdx + 1) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(Icons.Default.SwapHoriz, contentDescription = "Swap", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
@@ -476,14 +647,14 @@ fun ExtendWorkspaceTab(
                                     if (state.installedApps.isEmpty()) onRefreshApps()
                                     pickingForSlot = slotIdx
                                 },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                             ) {
                                 Text(if (app != null) "Change" else "Pick", color = SkyAccent)
                             }
                             if (app != null) {
                                 IconButton(
                                     onClick = { onAssignSlotApp(slotIdx, null) },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(16.dp))
                                 }
@@ -491,49 +662,23 @@ fun ExtendWorkspaceTab(
                         }
                     }
                 }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "TV Standby Slot Preview",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Auto-hides when apps launch so real apps are unobstructed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                    }
-                    Switch(
-                        checked = ds.showStandbyDockOnTv,
-                        onCheckedChange = onToggleStandbyDock
-                    )
-                }
             }
         }
 
-        // 4. Full TV Control & Multi-Window Readiness Card
+        // 5. Multi-Window & Peripheral Shortcuts
         item(key = "multi_window_helper", contentType = "helper_card") {
             PremiumGlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = 16.dp
             ) {
                 Text(
-                    text = "FULL INTERACTION",
+                    text = "MULTI-WINDOW SETUP",
                     style = MaterialTheme.typography.labelSmall,
                     color = SkyAccent
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Use Your Apps Fully on Samsung TV",
+                    text = "Run 2–3 Apps Side-by-Side on TV",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -541,9 +686,9 @@ fun ExtendWorkspaceTab(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (state.isFreeformFlagEnabled) {
-                        "Freeform / Desktop multi-window is enabled. Use the Trackpad tab, Samsung DeX Touchpad, or a Bluetooth mouse/keyboard to interact with every open app on TV."
+                        "Desktop / Freeform multi-window is active! Use the Mouse tab to glide the cursor, click, and scroll across all 1, 2, or 3 apps."
                     } else {
-                        "For 2–3 real apps side-by-side on TV, connect via Samsung Wireless DeX OR enable 'Enable freeform windows on secondary display' in Developer Options."
+                        "For 2–3 apps side-by-side on OPPO/OnePlus/Android Wireless Cast, enable 'Enable freeform windows on secondary display' in Developer Options — or switch Cast mode to Mirror Split."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
@@ -556,20 +701,22 @@ fun ExtendWorkspaceTab(
                     OutlinedButton(
                         onClick = onOpenDeveloperOptions,
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text("Multi-Window", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onOpenBluetoothSettings,
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Mouse / KB", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Bluetooth", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

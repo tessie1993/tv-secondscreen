@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.samsungsecondscreen.apps.LaunchableApp
+import com.samsungsecondscreen.audio.AudioControlState
+import com.samsungsecondscreen.display.CastOptionMode
+import com.samsungsecondscreen.display.CastRouteItem
 import com.samsungsecondscreen.display.CursorState
 import com.samsungsecondscreen.display.SecondScreenState
 import com.samsungsecondscreen.display.TrackpadMode
@@ -37,6 +40,10 @@ private val sampleUiState = MainUiState(
         connectedDisplayHeight = 1080,
         connectedDisplayRefreshHz = 60,
         splitCount = 3,
+        castMode = CastOptionMode.EXTENDED_MULTI_APP,
+        availableCastRoutes = listOf(
+            CastRouteItem("route-1", "Samsung 7 Series (55)", "Wireless Miracast • 1080p60", isSelected = true)
+        ),
         slotApps = listOf(
             LaunchableApp("com.example.youtube", "YouTube"),
             LaunchableApp("com.example.notes", "Notes"),
@@ -49,8 +56,16 @@ private val sampleUiState = MainUiState(
     tvStatusMessage = "Tizen Remote linked to Samsung 7 Series (55)",
     localIp = "192.168.1.25",
     isFreeformFlagEnabled = true,
-    trackpadMode = TrackpadMode.TV_POINTER,
-    trackpadSensitivity = 1.35f
+    trackpadMode = TrackpadMode.CAST_POINTER,
+    trackpadSensitivity = 1.35f,
+    isTvPointerServiceEnabled = true,
+    audioState = AudioControlState(
+        activeSoundSlotIndex = 0,
+        volumePercent = 0.72f,
+        isMuted = false,
+        hasActivePlayback = true,
+        activeOutputName = "Samsung 7 Series TV"
+    )
 )
 
 @Preview(name = "SplitAppsTab", widthDp = 412, heightDp = 892, showBackground = true)
@@ -65,7 +80,11 @@ fun SplitAppsTabPreview() {
                 onSwapSlots = { _, _ -> },
                 onLaunchAllOnTv = {},
                 onLaunchSlotOnTv = {},
-                onToggleStandbyDock = {},
+                onSelectAudioScreen = {},
+                onSetVolume = {},
+                onToggleMute = {},
+                onTogglePlayPause = {},
+                onOpenAudioOutputSwitcher = {},
                 onRefreshApps = {},
                 onOpenWirelessCastSettings = {},
                 onOpenDeveloperOptions = {},
@@ -88,6 +107,8 @@ fun TrackpadTabPreview() {
                 onSetSensitivity = {},
                 onMovePointer = { _, _ -> },
                 onRecenterPointer = {},
+                onFocusScreenPointer = {},
+                onSelectAudioScreen = {},
                 onPrimaryClick = {},
                 onSecondaryClickOrBack = {},
                 onSwipeDirection = {},
@@ -95,13 +116,17 @@ fun TrackpadTabPreview() {
                 onSendHome = {},
                 onSendKeyboardText = {},
                 onSendEnter = {},
+                onOpenAccessibilitySettings = {},
+                onRequestBluetoothHid = {},
+                onConnectBtHost = {},
+                onDisconnectBtHost = {},
                 onReconnectTv = {}
             )
         }
     }
 }
 
-@Preview(name = "ScreencastLinkTab", widthDp = 412, heightDp = 892, showBackground = true)
+@Preview(name = "ScreencastLinkTab", widthDp = 412, heightDp = 892, fontScale = 1.15f, showBackground = true)
 @Composable
 fun ScreencastLinkTabPreview() {
     SamsungSecondScreenTheme {
@@ -110,13 +135,17 @@ fun ScreencastLinkTabPreview() {
                 state = sampleUiState,
                 onStartService = {},
                 onStopService = {},
+                onSetCastMode = {},
+                onSelectCastRoute = {},
+                onDisconnectCastRoute = {},
                 onScanWifi = {},
                 onScanSubnet = {},
                 onAddManualIp = {},
                 onLinkTizenRemote = {},
                 onWakeTv = {},
                 onOpenWirelessCastSettings = {},
-                onOpenDeveloperOptions = {}
+                onOpenDeveloperOptions = {},
+                onOpenAudioOutputSwitcher = {}
             )
         }
     }

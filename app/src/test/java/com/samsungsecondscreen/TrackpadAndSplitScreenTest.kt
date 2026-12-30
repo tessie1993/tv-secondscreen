@@ -2,10 +2,13 @@ package com.samsungsecondscreen
 
 import com.samsungsecondscreen.apps.LaunchableApp
 import com.samsungsecondscreen.apps.OpenAppPicker
+import com.samsungsecondscreen.display.CastOptionMode
+import com.samsungsecondscreen.input.BluetoothHidMouseController
 import com.samsungsecondscreen.service.SecondScreenSession
 import com.samsungsecondscreen.tv.SamsungTizenRemote
 import com.samsungsecondscreen.tv.SamsungTvDiscovery
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,28 +18,33 @@ import java.util.Base64
 class TrackpadAndSplitScreenTest {
 
     @Test
-    fun buildsValidTizenProcessMouseMovePayload() {
-        val raw = SamsungTizenRemote.buildMouseMovePayload(x = 1280, y = 720, timestampMs = 1700000000000L)
-        val json = JSONObject(raw)
-        assertEquals("ms.remote.control", json.getString("method"))
-        val params = json.getJSONObject("params")
-        assertEquals("Move", params.getString("Cmd"))
-        assertEquals("ProcessMouseDevice", params.getString("TypeOfRemote"))
-        val pos = params.getJSONObject("Position")
-        assertEquals(1280, pos.getInt("x"))
-        assertEquals(720, pos.getInt("y"))
-        assertEquals("1700000000000", pos.getString("Time"))
-    }
+    fun buildsValidBluetoothHidMouseReportsWithClampingAndScroll() {
+        // Descriptor sanity check: Generic Desktop (0x05, 0x01) -> Mouse (0x09, 0x02), ends with End Collection (0xC0)
+        val desc = BluetoothHidMouseController.MOUSE_REPORT_DESCRIPTOR
+        assertTrue(desc.size >= 40)
+        assertEquals(0x05.toByte(), desc[0])
+        assertEquals(0x01.toByte(), desc[1])
+        assertEquals(0x09.toByte(), desc[2])
+        assertEquals(0x02.toByte(), desc[3])
+        assertEquals(0xC0.toByte(), desc.last())
 
-    @Test
-    fun buildsValidTizenMouseClickPayloads() {
-        val left = JSONObject(SamsungTizenRemote.buildMouseClickPayload(rightClick = false))
-        assertEquals("LeftClick", left.getJSONObject("params").getString("Cmd"))
-        assertEquals("ProcessMouseDevice", left.getJSONObject("params").getString("TypeOfRemote"))
+        // Left click + relative move + scroll up
+        val moveLeftClick = BluetoothHidMouseController.buildMouseReport(
+            buttons = BluetoothHidMouseController.BUTTON_LEFT,
+            dx = 25,
+            dy = -18,
+            wheel = 3
+        )
+        assertArrayEquals(byteArrayOf(0x01, 25, (-18).toByte(), 3), moveLeftClick)
 
-        val right = JSONObject(SamsungTizenRemote.buildMouseClickPayload(rightClick = true))
-        assertEquals("RightClick", right.getJSONObject("params").getString("Cmd"))
-        assertEquals("ProcessMouseDevice", right.getJSONObject("params").getString("TypeOfRemote"))
+        // Right click + extreme out-of-range deltas must clamp safely to signed 8-bit [-127, 127]
+        val clampedRight = BluetoothHidMouseController.buildMouseReport(
+            buttons = BluetoothHidMouseController.BUTTON_RIGHT or 0xF0, // upper unused bits masked
+            dx = 999,
+            dy = -999,
+            wheel = -500
+        )
+        assertArrayEquals(byteArrayOf(0x02, 127, (-127).toByte(), (-127).toByte()), clampedRight)
     }
 
     @Test
@@ -78,7 +86,7 @@ class TrackpadAndSplitScreenTest {
     }
 
     @Test
-    fun secondScreenSessionManagesSlotsClampingAndSwapping() {
+    fun secondScreenSessionManagesSlotsCastModeClampingAndSwapping() {
         val appA = LaunchableApp("com.example.a", "App A")
         val appB = LaunchableApp("com.example.b", "App B")
         SecondScreenSession.setSplitCount(99)
@@ -86,6 +94,9 @@ class TrackpadAndSplitScreenTest {
 
         SecondScreenSession.setSplitCount(0)
         assertEquals(1, SecondScreenSession.state.value.splitCount)
+
+        SecondScreenSession.setCastMode(CastOptionMode.MIRROR_SPLIT)
+        assertEquals(CastOptionMode.MIRROR_SPLIT, SecondScreenSession.state.value.castMode)
 
         SecondScreenSession.assignSlotApp(0, appA)
         SecondScreenSession.assignSlotApp(1, appB)
@@ -100,6 +111,7 @@ class TrackpadAndSplitScreenTest {
         SecondScreenSession.assignSlotApp(0, null)
         SecondScreenSession.assignSlotApp(1, null)
         SecondScreenSession.setSplitCount(2)
+        SecondScreenSession.setCastMode(CastOptionMode.EXTENDED_MULTI_APP)
     }
 
     @Test

@@ -25,6 +25,13 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
+    private val bluetoothPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+            if (granted.values.any { it }) {
+                viewModel.initBluetoothHidMouse()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -37,9 +44,13 @@ class MainActivity : ComponentActivity() {
             SamsungSecondScreenTheme {
                 MainScreen(
                     viewModel = viewModel,
+                    hostActivity = this,
                     onOpenWirelessCastSettings = { openScreencastSettings() },
                     onOpenDeveloperOptions = { openDeveloperOptions() },
-                    onOpenBluetoothSettings = { openBluetoothSettings() }
+                    onOpenBluetoothSettings = { openBluetoothSettings() },
+                    onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                    onOpenAudioOutputSwitcher = { openAudioOutputSwitcher() },
+                    onRequestBluetoothHidPermission = { requestBluetoothPermissionsAndConnect() }
                 )
             }
         }
@@ -49,6 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshEnvironmentState()
         viewModel.refreshConnectedDisplaySnapshot()
+        viewModel.refreshPointerAndAudioState()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -61,6 +73,22 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    private fun requestBluetoothPermissionsAndConnect() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val missing = listOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            ).filter {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isNotEmpty()) {
+                bluetoothPermissionLauncher.launch(missing.toTypedArray())
+                return
+            }
+        }
+        viewModel.initBluetoothHidMouse()
     }
 
     private fun openScreencastSettings() {
@@ -94,6 +122,28 @@ class MainActivity : ComponentActivity() {
     private fun openBluetoothSettings() {
         runCatching {
             startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    private fun openAudioOutputSwitcher() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                startActivity(Intent(Settings.Panel.ACTION_VOLUME))
+                return
+            }
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         }

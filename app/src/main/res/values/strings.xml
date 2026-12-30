@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tv secondscreen</string>
-    <string name="tv_standby_header">Samsung 7 TV • Multi-App Split Screen Ready</string>
-    <string name="tv_standby_screen_badge">SCREEN %1$d</string>
-    <string name="tv_standby_pick_app">Pick an App on Phone</string>
-    <string name="tv_standby_launch_hint">Tap \'Launch All Side-by-Side on TV\'</string>
-    <string name="tv_standby_empty_hint">Empty split slot</string>
+    <string name="tv_pointer_service_label">Tv secondscreen TV Mouse Pointer</string>
+    <string name="tv_pointer_service_description">Shows a live mouse cursor on your connected TV display and lets the phone Trackpad click, drag, and scroll inside all 1, 2, or 3 side-by-side cast apps.</string>
 </resources>

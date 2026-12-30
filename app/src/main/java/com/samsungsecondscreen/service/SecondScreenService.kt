@@ -15,8 +15,11 @@ import androidx.core.app.ServiceCompat
 import com.samsungsecondscreen.MainActivity
 import com.samsungsecondscreen.R
 import com.samsungsecondscreen.apps.LaunchableApp
+import com.samsungsecondscreen.display.CastOptionMode
+import com.samsungsecondscreen.display.CastRouteItem
 import com.samsungsecondscreen.display.SecondScreenState
 import com.samsungsecondscreen.display.VirtualDisplayController
+import com.samsungsecondscreen.input.TvPointerBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,45 +46,45 @@ object SecondScreenSession {
     fun setSplitCount(count: Int) {
         val clamped = count.coerceIn(1, 3)
         _state.update { it.copy(splitCount = clamped) }
-        activeService?.syncStandbyPreview(clamped, _state.value.slotApps)
+    }
+
+    fun setCastMode(mode: CastOptionMode) {
+        _state.update { it.copy(castMode = mode) }
     }
 
     fun assignSlotApp(slotIndex: Int, app: LaunchableApp?) {
         val idx = slotIndex.coerceIn(0, 2)
-        var updated: List<LaunchableApp?> = listOf(null, null, null)
         _state.update { cur ->
             val mutable = MutableList(3) { i -> cur.slotApps.getOrNull(i) }
             mutable[idx] = app
-            updated = mutable.toList()
-            cur.copy(slotApps = updated)
+            cur.copy(slotApps = mutable.toList())
         }
-        activeService?.syncStandbyPreview(_state.value.splitCount, updated)
     }
 
     fun swapSlots(firstIndex: Int, secondIndex: Int) {
         val a = firstIndex.coerceIn(0, 2)
         val b = secondIndex.coerceIn(0, 2)
         if (a == b) return
-        var updated: List<LaunchableApp?> = listOf(null, null, null)
         _state.update { cur ->
             val mutable = MutableList(3) { i -> cur.slotApps.getOrNull(i) }
             val tmp = mutable[a]
             mutable[a] = mutable[b]
             mutable[b] = tmp
-            updated = mutable.toList()
-            cur.copy(slotApps = updated)
+            cur.copy(slotApps = mutable.toList())
         }
-        activeService?.syncStandbyPreview(_state.value.splitCount, updated)
     }
 
-    fun setStandbyDockEnabled(enabled: Boolean) {
-        _state.update { it.copy(showStandbyDockOnTv = enabled) }
-        activeService?.applyStandbyDock(enabled)
+    fun selectCastRoute(routeId: String): Boolean {
+        return activeService?.selectCastRoute(routeId) == true
+    }
+
+    fun disconnectCastRoute() {
+        activeService?.disconnectCastRoute()
     }
 }
 
 /**
- * Lightweight foreground service monitoring the Samsung 7 TV Wireless Screencast display.
+ * Lightweight foreground service monitoring an active Samsung TV Wireless Screencast / HDMI display.
  */
 class SecondScreenService : Service() {
 
@@ -142,14 +145,19 @@ class SecondScreenService : Service() {
                 }
                 if (displayId != null) {
                     hadConnectedDisplay = true
-                } else if (hadConnectedDisplay && !isStopping) {
-                    // External TV display disconnected: end connectedDevice FGS cleanly per Play Policy
-                    stopAllAndFinish()
-                    return@VirtualDisplayController
+                } else {
+                    TvPointerBridge.hideCursor()
+                    if (hadConnectedDisplay && !isStopping) {
+                        stopAllAndFinish()
+                        return@VirtualDisplayController
+                    }
                 }
                 if (!isStopping) {
                     updateNotification()
                 }
+            },
+            onRoutesChanged = { routes: List<CastRouteItem> ->
+                SecondScreenSession.updateState { it.copy(availableCastRoutes = routes) }
             },
             onError = { msg ->
                 SecondScreenSession.updateState { it.copy(lastError = msg) }
@@ -165,9 +173,6 @@ class SecondScreenService : Service() {
 
         isStopping = false
         promoteForeground()
-        val st = SecondScreenSession.state.value
-        displayController.updateStandbyPreview(st.splitCount, st.slotApps)
-        displayController.setStandbyDockEnabled(st.showStandbyDockOnTv)
         displayController.startMonitoring()
 
         SecondScreenSession.updateState { it.copy(isServiceActive = true, lastError = null) }
@@ -180,6 +185,7 @@ class SecondScreenService : Service() {
     override fun onDestroy() {
         isStopping = true
         SecondScreenSession.activeService = null
+        TvPointerBridge.hideCursor()
         displayController.releaseAll()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(NOTIFICATION_ID)
@@ -193,19 +199,15 @@ class SecondScreenService : Service() {
         super.onDestroy()
     }
 
-    internal fun applyStandbyDock(enabled: Boolean) {
-        displayController.setStandbyDockEnabled(enabled)
-        if (!isStopping) {
-            updateNotification()
-        }
-    }
+    internal fun selectCastRoute(routeId: String): Boolean = displayController.selectCastRoute(routeId)
 
-    internal fun syncStandbyPreview(splitCount: Int, slots: List<LaunchableApp?>) {
-        displayController.updateStandbyPreview(splitCount, slots)
+    internal fun disconnectCastRoute() {
+        displayController.disconnectCastRoute()
     }
 
     private fun stopAllAndFinish() {
         isStopping = true
+        TvPointerBridge.hideCursor()
         displayController.releaseAll()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -246,7 +248,7 @@ class SecondScreenService : Service() {
 
         val contentText = st.connectedDisplayName?.let { name ->
             "Linked to $name (${st.connectedDisplayWidth}×${st.connectedDisplayHeight})"
-        } ?: "Ready — connect Samsung TV via Smart View / Cast"
+        } ?: "Ready — connect Samsung TV via Wireless Cast"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_second_screen)

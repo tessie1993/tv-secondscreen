@@ -1,10 +1,10 @@
 package com.samsungsecondscreen.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,12 +28,15 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,12 +52,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.samsungsecondscreen.display.CastOptionMode
 import com.samsungsecondscreen.tv.SamsungTvDevice
 import com.samsungsecondscreen.tv.TvConnectionState
 import com.samsungsecondscreen.ui.MainUiState
@@ -73,43 +76,116 @@ import com.samsungsecondscreen.ui.theme.SlateSurfaceHigh
 import com.samsungsecondscreen.ui.theme.TextPrimary
 import com.samsungsecondscreen.ui.theme.TextSecondary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinkTvTab(
     state: MainUiState,
     onStartService: () -> Unit,
     onStopService: () -> Unit,
+    onSetCastMode: (CastOptionMode) -> Unit,
+    onSelectCastRoute: (String) -> Unit,
+    onDisconnectCastRoute: () -> Unit,
     onScanWifi: () -> Unit,
     onScanSubnet: () -> Unit,
     onAddManualIp: (String) -> Unit,
     onLinkTizenRemote: (SamsungTvDevice) -> Unit,
     onWakeTv: (SamsungTvDevice) -> Unit,
     onOpenWirelessCastSettings: () -> Unit,
-    onOpenDeveloperOptions: () -> Unit
+    onOpenDeveloperOptions: () -> Unit,
+    onOpenAudioOutputSwitcher: () -> Unit
 ) {
     var showManualDialog by rememberSaveable { mutableStateOf(false) }
     var manualIpInput by rememberSaveable { mutableStateOf("") }
+    val ds = state.displayState
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Native Wireless Screencast / Smart View / DeX Hero Glass Card
+        // 1. Casting Hub & Mode Options Card
         item(key = "screencast_status", contentType = "screencast_card") {
             ScreencastStatusCard(
                 state = state,
                 onStartService = onStartService,
                 onStopService = onStopService,
+                onSetCastMode = onSetCastMode,
                 onOpenWirelessCastSettings = onOpenWirelessCastSettings,
-                onOpenDeveloperOptions = onOpenDeveloperOptions
+                onOpenDeveloperOptions = onOpenDeveloperOptions,
+                onOpenAudioOutputSwitcher = onOpenAudioOutputSwitcher
             )
         }
 
-        // 2. Samsung 7 Tizen Remote Discovery Header + Actions
+        // 2. Live AndroidX MediaRouter Cast Routes (when discovered)
+        if (ds.availableCastRoutes.isNotEmpty()) {
+            item(key = "cast_routes_header", contentType = "routes_header") {
+                Text(
+                    text = "LIVE CAST RECEIVERS (MEDIAROUTER)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SkyAccent
+                )
+            }
+            items(
+                items = ds.availableCastRoutes,
+                key = { "route_${it.id}" },
+                contentType = { "cast_route_card" }
+            ) { route ->
+                PremiumGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                    accentBorderColor = if (route.isSelected) EmeraldLive else null,
+                    contentPadding = 12.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = route.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = route.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (route.isSelected) {
+                            OutlinedButton(
+                                onClick = onDisconnectCastRoute,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("Disconnect", maxLines = 1)
+                            }
+                        } else {
+                            Button(
+                                onClick = { onSelectCastRoute(route.id) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Cast", maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Samsung 7 Tizen Remote Discovery Header + ColorOS-Safe Non-Truncating Buttons
         item(key = "discovery_header", contentType = "discovery_header") {
             Column {
                 Text(
-                    text = "WI-FI TIZEN PAIRING",
+                    text = "WI-FI TIZEN REMOTE",
                     style = MaterialTheme.typography.labelSmall,
                     color = SkyAccent
                 )
@@ -140,14 +216,15 @@ fun LinkTvTab(
                         containerColor = SlateSurfaceHigh,
                         contentColor = SkyAccent
                     ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     if (state.isScanning) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Scan Wi-Fi", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
@@ -155,28 +232,29 @@ fun LinkTvTab(
                     onClick = onScanSubnet,
                     enabled = !state.isSubnetScanning && state.localIp != null,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     if (state.isSubnetScanning) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Deep Scan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
                     onClick = { showManualDialog = true },
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Manual TV IP", modifier = Modifier.size(18.dp))
                 }
             }
         }
 
-        // 3. Discovered Samsung TVs for Tizen Remote
+        // 4. Discovered Samsung TVs for Tizen Remote
         if (state.discoveredTvs.isEmpty()) {
             item(key = "empty_tvs", contentType = "empty_state_card") {
                 PremiumGlassCard(
@@ -292,13 +370,16 @@ fun LinkTvTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScreencastStatusCard(
     state: MainUiState,
     onStartService: () -> Unit,
     onStopService: () -> Unit,
+    onSetCastMode: (CastOptionMode) -> Unit,
     onOpenWirelessCastSettings: () -> Unit,
-    onOpenDeveloperOptions: () -> Unit
+    onOpenDeveloperOptions: () -> Unit,
+    onOpenAudioOutputSwitcher: () -> Unit
 ) {
     val ds = state.displayState
     val statusColor = when {
@@ -310,28 +391,24 @@ private fun ScreencastStatusCard(
     PremiumGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentBorderColor = statusColor,
-        contentPadding = 18.dp
+        contentPadding = 16.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PremiumIconWell(tint = statusColor, size = 48.dp, cornerRadius = 15.dp) {
+            PremiumIconWell(tint = statusColor, size = 46.dp, cornerRadius = 15.dp) {
                 Icon(
-                    imageVector = if (ds.isWirelessDisplayConnected) {
-                        Icons.Default.CastConnected
-                    } else {
-                        Icons.Default.Cast
-                    },
+                    imageVector = if (ds.isWirelessDisplayConnected) Icons.Default.CastConnected else Icons.Default.Cast,
                     contentDescription = null,
                     tint = statusColor,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (ds.isWirelessDisplayConnected) "LIVE WIRELESS DISPLAY" else "SMART VIEW / DEX BRIDGE",
+                    text = if (ds.isWirelessDisplayConnected) "LIVE TV DISPLAY" else "CASTING OPTIONS",
                     style = MaterialTheme.typography.labelSmall,
                     color = statusColor
                 )
@@ -340,7 +417,7 @@ private fun ScreencastStatusCard(
                     text = if (ds.isWirelessDisplayConnected) {
                         ds.connectedDisplayName ?: "Samsung TV Screencast Linked"
                     } else {
-                        "Wireless Screencast Ready"
+                        "Wireless & Wired Cast Ready"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -349,8 +426,7 @@ private fun ScreencastStatusCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = ds.connectedDisplayInfo
-                        ?: "Connect your Samsung 7 TV via Smart View / Wireless Cast",
+                    text = ds.connectedDisplayInfo ?: ds.castMode.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -359,7 +435,37 @@ private fun ScreencastStatusCard(
             LuminousStatusDot(color = statusColor)
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Casting Mode Chips (Extended TV | Mirror Split | USB-C / HDMI)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CastOptionMode.entries.forEach { mode ->
+                val selected = ds.castMode == mode
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSetCastMode(mode) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ElectricBlue.copy(alpha = 0.28f),
+                        selectedLabelColor = TextPrimary,
+                        containerColor = SlateSurface,
+                        labelColor = TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = HairlineBorder,
+                        selectedBorderColor = SkyAccent.copy(alpha = 0.65f)
+                    ),
+                    label = { Text(mode.label, maxLines = 1) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         PremiumGradientButton(
             onClick = {
@@ -372,9 +478,9 @@ private fun ScreencastStatusCard(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = if (ds.isWirelessDisplayConnected) {
-                    "Change Wireless Screencast TV"
+                    "Switch Wireless Cast TV"
                 } else {
-                    "Connect Samsung TV Screencast (Smart View)"
+                    "Open Wireless Cast / Smart View"
                 },
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -391,20 +497,31 @@ private fun ScreencastStatusCard(
             OutlinedButton(
                 onClick = onOpenDeveloperOptions,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Desktop Mode", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(5.dp))
+                Text("Desktop", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = onOpenAudioOutputSwitcher,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.SpeakerGroup, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Sound Out", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (ds.isServiceActive) {
                 OutlinedButton(
                     onClick = onStopService,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    Text("Pause Service", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Pause", maxLines = 1)
                 }
             }
         }

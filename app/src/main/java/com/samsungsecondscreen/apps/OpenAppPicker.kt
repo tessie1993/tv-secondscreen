@@ -135,19 +135,26 @@ object OpenAppPicker {
     /**
      * Launches a single picked Android app onto the Samsung TV secondary display with exact
      * split-screen/freeform [bounds] via official Android [ActivityOptions.setLaunchDisplayId]
-     * and [ActivityOptions.setLaunchBounds].
+     * and [ActivityOptions.setLaunchBounds]. Prefers an [android.app.Activity] context per
+     * official Android Connected Displays guidance.
      */
     fun launchAppInTvSlot(
         context: Context,
         packageName: String,
         tvDisplayId: Int,
         bounds: SplitBoundsInfo,
-        adjacent: Boolean
+        adjacent: Boolean,
+        reorderToFront: Boolean = false
     ): Boolean {
         if (tvDisplayId == Display.DEFAULT_DISPLAY) return false
         val baseIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         val intent = Intent(baseIntent).apply {
-            var flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+            var flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            if (!reorderToFront) {
+                flags = flags or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+            } else {
+                flags = flags or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            }
             if (adjacent) {
                 flags = flags or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
             }
@@ -173,11 +180,11 @@ object OpenAppPicker {
     ): Boolean {
         val baseIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         val intent = Intent(baseIntent).apply {
-            var flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            var flags = if (context is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK
             if (adjacent) {
-                flags = flags or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                flags = flags or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
             }
-            addFlags(flags)
+            if (flags != 0) addFlags(flags)
         }
         return runCatching {
             context.startActivity(intent)

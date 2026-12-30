@@ -1,5 +1,6 @@
 package com.samsungsecondscreen.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.SettingsRemote
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,8 +73,8 @@ import com.samsungsecondscreen.ui.theme.TextSecondary
 
 private val NavItems = listOf(
     "Split Apps" to Icons.Default.ViewColumn,
-    "Trackpad" to Icons.Default.TouchApp,
-    "Screencast" to Icons.Default.CastConnected,
+    "Mouse" to Icons.Default.Mouse,
+    "Cast" to Icons.Default.CastConnected,
     "Remote" to Icons.Default.SettingsRemote
 )
 
@@ -81,9 +82,13 @@ private val NavItems = listOf(
 @Composable
 fun MainScreen(
     viewModel: SecondScreenViewModel,
+    hostActivity: Activity?,
     onOpenWirelessCastSettings: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
-    onOpenBluetoothSettings: () -> Unit
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenAudioOutputSwitcher: () -> Unit,
+    onRequestBluetoothHidPermission: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -103,9 +108,7 @@ fun MainScreen(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        Brush.linearGradient(listOf(ElectricBlue, SkyAccent))
-                                    ),
+                                    .background(Brush.linearGradient(listOf(ElectricBlue, SkyAccent))),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -172,7 +175,7 @@ fun MainScreen(
                             selected = selectedTab == index,
                             onClick = { selectedTab = index },
                             icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = SkyAccent,
                                 selectedTextColor = SkyAccent,
@@ -189,11 +192,7 @@ fun MainScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(ObsidianBg, MidnightBg, ObsidianBg)
-                    )
-                )
+                .background(Brush.verticalGradient(colors = listOf(ObsidianBg, MidnightBg, ObsidianBg)))
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
@@ -247,9 +246,13 @@ fun MainScreen(
                             onSetSplitCount = viewModel::setSplitCount,
                             onAssignSlotApp = viewModel::assignSlotApp,
                             onSwapSlots = viewModel::swapSlots,
-                            onLaunchAllOnTv = viewModel::launchAllSplitAppsOnTv,
-                            onLaunchSlotOnTv = viewModel::launchSingleSlotOnTv,
-                            onToggleStandbyDock = viewModel::setStandbyDockEnabled,
+                            onLaunchAllOnTv = { viewModel.launchAllSplitAppsOnTv(hostActivity) },
+                            onLaunchSlotOnTv = { slot -> viewModel.launchSingleSlotOnTv(slot, hostActivity) },
+                            onSelectAudioScreen = { slot -> viewModel.selectAudioScreen(slot, hostActivity) },
+                            onSetVolume = viewModel::setMediaVolume,
+                            onToggleMute = viewModel::toggleMediaMute,
+                            onTogglePlayPause = viewModel::toggleMediaPlayPause,
+                            onOpenAudioOutputSwitcher = onOpenAudioOutputSwitcher,
                             onRefreshApps = viewModel::loadLaunchableApps,
                             onOpenWirelessCastSettings = onOpenWirelessCastSettings,
                             onOpenDeveloperOptions = onOpenDeveloperOptions,
@@ -263,13 +266,19 @@ fun MainScreen(
                             onSetSensitivity = viewModel::setTrackpadSensitivity,
                             onMovePointer = viewModel::moveTrackpadPointer,
                             onRecenterPointer = viewModel::recenterTrackpadPointer,
+                            onFocusScreenPointer = viewModel::focusScreenPointer,
+                            onSelectAudioScreen = { slot -> viewModel.selectAudioScreen(slot, hostActivity) },
                             onPrimaryClick = viewModel::trackpadPrimaryClick,
                             onSecondaryClickOrBack = viewModel::trackpadSecondaryClickOrBack,
                             onSwipeDirection = viewModel::trackpadSwipeDirection,
                             onScrollVertical = viewModel::trackpadScrollVertical,
-                            onSendHome = { viewModel.sendRemoteKey(SamsungRemoteKey.HOME) },
+                            onSendHome = viewModel::trackpadHomeAction,
                             onSendKeyboardText = viewModel::sendTvKeyboardText,
                             onSendEnter = { viewModel.sendRemoteKey(SamsungRemoteKey.ENTER) },
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            onRequestBluetoothHid = onRequestBluetoothHidPermission,
+                            onConnectBtHost = viewModel::connectBluetoothHidHost,
+                            onDisconnectBtHost = viewModel::disconnectBluetoothHidHost,
                             onReconnectTv = viewModel::reconnectSelectedTv
                         )
 
@@ -277,13 +286,17 @@ fun MainScreen(
                             state = uiState,
                             onStartService = viewModel::startScreencastService,
                             onStopService = viewModel::stopScreencastService,
+                            onSetCastMode = viewModel::setCastMode,
+                            onSelectCastRoute = viewModel::selectCastRoute,
+                            onDisconnectCastRoute = viewModel::disconnectCastRoute,
                             onScanWifi = viewModel::scanForSamsungTvs,
                             onScanSubnet = viewModel::scanSubnetForSamsungTvs,
                             onAddManualIp = viewModel::addManualTvIp,
                             onLinkTizenRemote = viewModel::linkTizenRemote,
                             onWakeTv = viewModel::wakeTv,
                             onOpenWirelessCastSettings = onOpenWirelessCastSettings,
-                            onOpenDeveloperOptions = onOpenDeveloperOptions
+                            onOpenDeveloperOptions = onOpenDeveloperOptions,
+                            onOpenAudioOutputSwitcher = onOpenAudioOutputSwitcher
                         )
 
                         3 -> TvRemoteTab(

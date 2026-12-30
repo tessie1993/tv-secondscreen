@@ -4,9 +4,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,10 +31,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -46,6 +52,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -106,6 +113,8 @@ fun TrackpadTab(
     onSetSensitivity: (Float) -> Unit,
     onMovePointer: (Float, Float) -> Unit,
     onRecenterPointer: () -> Unit,
+    onFocusScreenPointer: (Int) -> Unit,
+    onSelectAudioScreen: (Int) -> Unit,
     onPrimaryClick: () -> Unit,
     onSecondaryClickOrBack: () -> Unit,
     onSwipeDirection: (SamsungRemoteKey) -> Unit,
@@ -113,11 +122,18 @@ fun TrackpadTab(
     onSendHome: () -> Unit,
     onSendKeyboardText: (String) -> Unit,
     onSendEnter: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRequestBluetoothHid: () -> Unit,
+    onConnectBtHost: (String) -> Unit,
+    onDisconnectBtHost: () -> Unit,
     onReconnectTv: () -> Unit
 ) {
     var keyboardText by rememberSaveable { mutableStateOf("") }
+    var showA11yDisclosure by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val ds = state.displayState
+    val bt = state.bluetoothHidState
+    val audio = state.audioState
 
     val currentMode by rememberUpdatedState(state.trackpadMode)
     val currentMove by rememberUpdatedState(onMovePointer)
@@ -126,21 +142,33 @@ fun TrackpadTab(
     val currentSwipe by rememberUpdatedState(onSwipeDirection)
     val currentScroll by rememberUpdatedState(onScrollVertical)
 
-    val isTvConnected = state.tvConnectionState == TvConnectionState.CONNECTED
-    val statusColor = if (isTvConnected) EmeraldLive else AmberWarn
-    val statusText = when {
-        isTvConnected -> "${state.selectedTv?.displayTitle ?: "Samsung TV"} • ${state.trackpadMode.label} Active"
-        state.selectedTv != null -> "Tizen Remote disconnected — tap Retry"
-        else -> "Pair your Samsung 7 TV in Screencast tab"
+    val isEngineReady = when (state.trackpadMode) {
+        TrackpadMode.CAST_POINTER -> state.isTvPointerServiceEnabled
+        TrackpadMode.BLUETOOTH_HID -> bt.isConnected
+        TrackpadMode.SWIPE_DPAD -> state.tvConnectionState == TvConnectionState.CONNECTED
+    }
+    val statusColor = if (isEngineReady) EmeraldLive else AmberWarn
+    val statusText = when (state.trackpadMode) {
+        TrackpadMode.CAST_POINTER -> if (state.isTvPointerServiceEnabled) {
+            "TV Cast Mouse Live • ${ds.connectedDisplayName ?: "Ready for Cast Display"}"
+        } else {
+            "Tap Enable to show live mouse cursor on Screens 1–3"
+        }
+        TrackpadMode.BLUETOOTH_HID -> bt.statusMessage
+        TrackpadMode.SWIPE_DPAD -> if (state.tvConnectionState == TvConnectionState.CONNECTED) {
+            "${state.selectedTv?.displayTitle ?: "Samsung TV"} • Tizen D-Pad Active"
+        } else {
+            "Pair Samsung 7 TV in Cast tab for Wi-Fi D-Pad"
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Glass Header & Telemetry Pill
+        // 1. Header & Status Pill + Action CTA
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -155,7 +183,7 @@ fun TrackpadTab(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Surface(
                     color = statusColor.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(999.dp),
@@ -178,33 +206,65 @@ fun TrackpadTab(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            if (!isTvConnected && state.selectedTv != null) {
-                FilledTonalButton(
-                    onClick = onReconnectTv,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("Retry", maxLines = 1)
+            when {
+                state.trackpadMode == TrackpadMode.CAST_POINTER && !state.isTvPointerServiceEnabled -> {
+                    FilledTonalButton(
+                        onClick = { showA11yDisclosure = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Enable", maxLines = 1)
+                    }
                 }
-            } else if (state.trackpadMode == TrackpadMode.TV_POINTER) {
-                OutlinedButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRecenterPointer()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Default.CenterFocusWeak, contentDescription = "Center", tint = SkyAccent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Center", maxLines = 1)
+                state.trackpadMode == TrackpadMode.BLUETOOTH_HID && !bt.isConnected -> {
+                    FilledTonalButton(
+                        onClick = onRequestBluetoothHid,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("BT Init", maxLines = 1)
+                    }
+                }
+                state.trackpadMode == TrackpadMode.BLUETOOTH_HID && bt.isConnected -> {
+                    OutlinedButton(
+                        onClick = onDisconnectBtHost,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Unlink", maxLines = 1)
+                    }
+                }
+                state.trackpadMode == TrackpadMode.SWIPE_DPAD && state.tvConnectionState != TvConnectionState.CONNECTED && state.selectedTv != null -> {
+                    FilledTonalButton(
+                        onClick = onReconnectTv,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Retry", maxLines = 1)
+                    }
+                }
+                else -> {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRecenterPointer()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.CenterFocusWeak, contentDescription = "Center", tint = SkyAccent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Center", maxLines = 1)
+                    }
                 }
             }
         }
 
-        // Mode Toggle + Precision Sensitivity Slider
+        // 2. Mode Switcher (TV Cast Mouse | BT Mouse | Tizen D-Pad)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -232,16 +292,52 @@ fun TrackpadTab(
                     ),
                     leadingIcon = {
                         Icon(
-                            imageVector = if (mode == TrackpadMode.TV_POINTER) Icons.Default.Mouse else Icons.Default.TouchApp,
+                            imageVector = when (mode) {
+                                TrackpadMode.CAST_POINTER -> Icons.Default.Mouse
+                                TrackpadMode.BLUETOOTH_HID -> Icons.Default.Bluetooth
+                                TrackpadMode.SWIPE_DPAD -> Icons.Default.TouchApp
+                            },
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     },
                     label = { Text(mode.label, maxLines = 1) }
                 )
             }
-            if (state.trackpadMode == TrackpadMode.TV_POINTER) {
-                Spacer(Modifier.width(4.dp))
+        }
+
+        // Optional compact BT Paired Hosts bar when in BT Mouse mode & disconnected
+        if (state.trackpadMode == TrackpadMode.BLUETOOTH_HID && !bt.isConnected && bt.pairedHosts.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                bt.pairedHosts.take(6).forEach { host ->
+                    FilledTonalButton(
+                        onClick = { onConnectBtHost(host.address) },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(host.name, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        } else if (state.trackpadMode != TrackpadMode.SWIPE_DPAD) {
+            // Sensitivity slider + Quick Sound Switcher for Screens 1-3
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Speed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
                 Slider(
                     value = state.trackpadSensitivity,
                     onValueChange = onSetSensitivity,
@@ -253,10 +349,42 @@ fun TrackpadTab(
                     ),
                     modifier = Modifier.weight(1f)
                 )
+                for (slotIdx in 0 until ds.splitCount) {
+                    val isSoundOn = !audio.isMuted && audio.activeSoundSlotIndex == slotIdx
+                    Surface(
+                        color = if (isSoundOn) EmeraldLive.copy(alpha = 0.22f) else SlateSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .border(
+                                0.75.dp,
+                                if (isSoundOn) EmeraldLive.copy(alpha = 0.6f) else HairlineBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectAudioScreen(slotIdx) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Sound Screen ${slotIdx + 1}",
+                                tint = if (isSoundOn) EmeraldLive else TextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = "S${slotIdx + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSoundOn) EmeraldLive else TextSecondary
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // 2. Precision Glass Trackpad Deck + Sculpted Right-Edge Scroll Rail
+        // 3. Precision Glass Trackpad Deck + Sculpted Right-Edge Scroll Rail
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -277,7 +405,7 @@ fun TrackpadTab(
                     .border(
                         width = 1.5.dp,
                         brush = Brush.verticalGradient(
-                            if (isTvConnected) {
+                            if (isEngineReady) {
                                 listOf(SkyAccent.copy(alpha = 0.65f), ElectricBlue.copy(alpha = 0.25f), Color.White.copy(alpha = 0.06f))
                             } else {
                                 listOf(HairlineBorder, HairlineBorder.copy(alpha = 0.35f))
@@ -345,7 +473,7 @@ fun TrackpadTab(
                                     if (moved || totalTravel > wobblePx) {
                                         moved = true
                                         change.consume()
-                                        if (currentMode == TrackpadMode.TV_POINTER) {
+                                        if (currentMode != TrackpadMode.SWIPE_DPAD) {
                                             if (size.width > 0 && size.height > 0) {
                                                 currentMove(delta.x / size.width, delta.y / size.height)
                                             }
@@ -375,19 +503,21 @@ fun TrackpadTab(
                 TrackpadCanvasLeaf(
                     cursorStateFlow = cursorStateFlow,
                     trackpadMode = state.trackpadMode,
-                    splitCount = ds.splitCount
+                    splitCount = ds.splitCount,
+                    onJumpToScreen = { idx ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onFocusScreenPointer(idx)
+                    }
                 )
             }
 
-            // Sculpted Right-Edge Vertical Scroll Rail
+            // Sculpted Right-Edge Vertical Scroll Rail (works across ALL 1, 2, or 3 screens!)
             Box(
                 modifier = Modifier
                     .width(54.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.verticalGradient(listOf(SlateSurfaceElevated, SlateSurface))
-                    )
+                    .background(Brush.verticalGradient(listOf(SlateSurfaceElevated, SlateSurface)))
                     .border(
                         width = 1.dp,
                         brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), HairlineBorder.copy(alpha = 0.5f))),
@@ -435,7 +565,7 @@ fun TrackpadTab(
             }
         }
 
-        // 3. Physical-Feel Mouse / Navigation Deck
+        // 4. Physical-Feel Mouse / Navigation Deck
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -446,11 +576,11 @@ fun TrackpadTab(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onPrimaryClick()
                 },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1.4f)
             ) {
                 Text(
-                    text = if (state.trackpadMode == TrackpadMode.TV_POINTER) "Left Click" else "OK / Select",
+                    text = if (state.trackpadMode != TrackpadMode.SWIPE_DPAD) "Left Click" else "OK / Select",
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -466,13 +596,13 @@ fun TrackpadTab(
                     containerColor = SlateSurfaceHigh,
                     contentColor = TextPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = if (state.trackpadMode == TrackpadMode.TV_POINTER) "Right" else "Back",
+                    text = if (state.trackpadMode == TrackpadMode.BLUETOOTH_HID) "Right" else "Back",
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
@@ -489,7 +619,7 @@ fun TrackpadTab(
             }
         }
 
-        // 4. Direct Samsung TV Keyboard Command Bar (Tizen SendInputString)
+        // 5. Direct Samsung TV Keyboard Command Bar (Tizen SendInputString)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -527,18 +657,45 @@ fun TrackpadTab(
             }
         }
     }
+
+    // Prominent opt-in Accessibility disclosure dialog before opening system settings
+    if (showA11yDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showA11yDisclosure = false },
+            containerColor = SlateSurface,
+            title = { Text("Enable TV Mouse Pointer", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "To display a live mouse cursor on your cast TV and click or scroll inside all 1, 2, or 3 side-by-side apps, Android requires enabling 'Tv secondscreen TV Mouse Pointer' in Accessibility Settings. This service only dispatches your Trackpad taps and scrolls and never reads or collects screen content.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showA11yDisclosure = false
+                        onOpenAccessibilitySettings()
+                    }
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showA11yDisclosure = false }) {
+                    Text("Not Now")
+                }
+            }
+        )
+    }
 }
 
-/**
- * Isolated 60–120Hz Draw-phase leaf composable (`drawWithCache` + `onDrawBehind`).
- * Renders subtle precision micro-dot grid, corner reticles, split-screen guides,
- * and luminous pointer + ripple with ZERO per-frame heap allocations or recompositions.
- */
 @Composable
 private fun TrackpadCanvasLeaf(
     cursorStateFlow: StateFlow<CursorState>,
     trackpadMode: TrackpadMode,
-    splitCount: Int
+    splitCount: Int,
+    onJumpToScreen: (Int) -> Unit
 ) {
     val cursorState: State<CursorState> = cursorStateFlow.collectAsState()
     val rippleProgress = remember { Animatable(1f) }
@@ -571,7 +728,6 @@ private fun TrackpadCanvasLeaf(
                 val bracketLen = 14.dp.toPx()
 
                 onDrawBehind {
-                    // Precision micro-dot grid
                     var gx = stepPx
                     while (gx < size.width) {
                         var gy = stepPx
@@ -582,7 +738,6 @@ private fun TrackpadCanvasLeaf(
                         gx += stepPx
                     }
 
-                    // Minimalist corner hardware reticles
                     drawLine(bracketColor, Offset(bracketInset, bracketInset), Offset(bracketInset + bracketLen, bracketInset), 2f)
                     drawLine(bracketColor, Offset(bracketInset, bracketInset), Offset(bracketInset, bracketInset + bracketLen), 2f)
                     drawLine(bracketColor, Offset(size.width - bracketInset, bracketInset), Offset(size.width - bracketInset - bracketLen, bracketInset), 2f)
@@ -592,7 +747,6 @@ private fun TrackpadCanvasLeaf(
                     drawLine(bracketColor, Offset(size.width - bracketInset, size.height - bracketInset), Offset(size.width - bracketInset - bracketLen, size.height - bracketInset), 2f)
                     drawLine(bracketColor, Offset(size.width - bracketInset, size.height - bracketInset), Offset(size.width - bracketInset, size.height - bracketInset - bracketLen), 2f)
 
-                    // Split-screen zone dividers
                     if (splitCount >= 2) {
                         for (i in 1 until splitCount) {
                             val x = size.width * (i.toFloat() / splitCount)
@@ -605,7 +759,7 @@ private fun TrackpadCanvasLeaf(
                         }
                     }
 
-                    if (trackpadMode == TrackpadMode.TV_POINTER) {
+                    if (trackpadMode != TrackpadMode.SWIPE_DPAD) {
                         val cur = cursorState.value
                         val cx = cur.x.coerceIn(0f, 1f) * size.width
                         val cy = cur.y.coerceIn(0f, 1f) * size.height
@@ -634,7 +788,7 @@ private fun TrackpadCanvasLeaf(
                 }
             }
     ) {
-        // Top split-zone pill headers
+        // Clickable top split-zone pill headers to teleport cursor directly onto Screen 1 / 2 / 3!
         if (splitCount >= 2) {
             Row(
                 modifier = Modifier
@@ -645,15 +799,17 @@ private fun TrackpadCanvasLeaf(
             ) {
                 for (i in 1..splitCount) {
                     Surface(
-                        color = SlateSurface.copy(alpha = 0.72f),
+                        color = SlateSurface.copy(alpha = 0.78f),
                         shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.border(0.5.dp, SkyAccent.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                        modifier = Modifier
+                            .border(0.75.dp, SkyAccent.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                            .clickable { onJumpToScreen(i - 1) }
                     ) {
                         Text(
                             text = "Screen $i",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SkyAccent.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            color = SkyAccent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -665,7 +821,11 @@ private fun TrackpadCanvasLeaf(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
-                imageVector = if (trackpadMode == TrackpadMode.TV_POINTER) Icons.Default.Mouse else Icons.Default.TouchApp,
+                imageVector = when (trackpadMode) {
+                    TrackpadMode.CAST_POINTER -> Icons.Default.Mouse
+                    TrackpadMode.BLUETOOTH_HID -> Icons.Default.Bluetooth
+                    TrackpadMode.SWIPE_DPAD -> Icons.Default.TouchApp
+                },
                 contentDescription = null,
                 tint = SkyAccent.copy(alpha = 0.30f),
                 modifier = Modifier.size(40.dp)
@@ -695,7 +855,7 @@ private fun TrackpadStatusReadout(
     val cursor = cursorStateProvider()
     Text(
         text = cursor.lastDirectionLabel
-            ?: if (trackpadMode == TrackpadMode.TV_POINTER) {
+            ?: if (trackpadMode != TrackpadMode.SWIPE_DPAD) {
                 "Pointer: ${(cursor.x * 100).toInt()}%, ${(cursor.y * 100).toInt()}%"
             } else {
                 "Swipe to Navigate TV"

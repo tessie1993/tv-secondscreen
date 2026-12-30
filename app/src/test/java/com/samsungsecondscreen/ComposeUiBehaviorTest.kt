@@ -10,6 +10,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.samsungsecondscreen.apps.LaunchableApp
+import com.samsungsecondscreen.audio.AudioControlState
+import com.samsungsecondscreen.display.CastOptionMode
+import com.samsungsecondscreen.display.CastRouteItem
 import com.samsungsecondscreen.display.CursorState
 import com.samsungsecondscreen.display.SecondScreenState
 import com.samsungsecondscreen.display.TrackpadMode
@@ -47,8 +50,10 @@ class ComposeUiBehaviorTest {
     )
 
     @Test
-    fun trackpadTabTogglesModeClicksAndSendsTvKeyboardText() {
-        var selectedMode = TrackpadMode.TV_POINTER
+    fun trackpadTabSwitchesEnginesTeleportsAcrossScreensClicksAndSendsTvKeyboardText() {
+        var selectedMode = TrackpadMode.CAST_POINTER
+        var focusedSlot = -1
+        var audioSlot = -1
         var clickedPrimary = false
         var clickedSecondary = false
         var recentered = false
@@ -62,13 +67,16 @@ class ComposeUiBehaviorTest {
                         displayState = SecondScreenState(splitCount = 3),
                         selectedTv = mockTv,
                         tvConnectionState = TvConnectionState.CONNECTED,
-                        trackpadMode = selectedMode
+                        trackpadMode = selectedMode,
+                        isTvPointerServiceEnabled = true
                     ),
                     cursorStateFlow = cursorFlow,
                     onSetTrackpadMode = { selectedMode = it },
                     onSetSensitivity = {},
                     onMovePointer = { _, _ -> },
                     onRecenterPointer = { recentered = true },
+                    onFocusScreenPointer = { focusedSlot = it },
+                    onSelectAudioScreen = { audioSlot = it },
                     onPrimaryClick = { clickedPrimary = true },
                     onSecondaryClickOrBack = { clickedSecondary = true },
                     onSwipeDirection = {},
@@ -76,6 +84,10 @@ class ComposeUiBehaviorTest {
                     onSendHome = {},
                     onSendKeyboardText = { sentText = it },
                     onSendEnter = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestBluetoothHid = {},
+                    onConnectBtHost = {},
+                    onDisconnectBtHost = {},
                     onReconnectTv = {}
                 )
             }
@@ -83,7 +95,8 @@ class ComposeUiBehaviorTest {
 
         composeRule.onNodeWithText("Samsung TV Trackpad").assertIsDisplayed()
         composeRule.onNodeWithText("Screen 1").assertIsDisplayed()
-        composeRule.onNodeWithText("Screen 3").assertIsDisplayed()
+        composeRule.onNodeWithText("Screen 3").assertIsDisplayed().performClick()
+        assertEquals(2, focusedSlot)
 
         composeRule.onNodeWithText("Center").performClick()
         assertTrue(recentered)
@@ -91,11 +104,17 @@ class ComposeUiBehaviorTest {
         composeRule.onNodeWithText("Left Click").performClick()
         assertTrue(clickedPrimary)
 
-        composeRule.onNodeWithText("Right").performClick()
+        composeRule.onNodeWithText("Back").performClick()
         assertTrue(clickedSecondary)
 
-        composeRule.onNodeWithText("Swipe D-Pad").performClick()
+        composeRule.onNodeWithText("BT Mouse").performClick()
+        assertEquals(TrackpadMode.BLUETOOTH_HID, selectedMode)
+
+        composeRule.onNodeWithText("Tizen D-Pad").performClick()
         assertEquals(TrackpadMode.SWIPE_DPAD, selectedMode)
+
+        composeRule.onNodeWithText("S2").performClick()
+        assertEquals(1, audioSlot)
 
         composeRule.onNodeWithText("Type text to Samsung TV").performTextInput("Hello Samsung")
         composeRule.onNodeWithContentDescription("Send to TV").performClick()
@@ -103,9 +122,11 @@ class ComposeUiBehaviorTest {
     }
 
     @Test
-    fun extendWorkspaceTabSwitchesSplitCountsAndLaunchesApps() {
+    fun extendWorkspaceTabSwitchesSplitCountsLaunchesAppsAndSelectsPerScreenSound() {
         var chosenSplitCount = 2
         var launchedAll = false
+        var chosenAudioSlot = 0
+        var openedAudioOutput = false
         val app1 = LaunchableApp("com.example.youtube", "YouTube")
         val app2 = LaunchableApp("com.example.notes", "Notes")
 
@@ -121,14 +142,22 @@ class ComposeUiBehaviorTest {
                             splitCount = 2,
                             slotApps = listOf(app1, app2, null)
                         ),
-                        installedApps = listOf(app1, app2)
+                        installedApps = listOf(app1, app2),
+                        audioState = AudioControlState(
+                            activeSoundSlotIndex = 0,
+                            activeOutputName = "Samsung TV Audio"
+                        )
                     ),
                     onSetSplitCount = { chosenSplitCount = it },
                     onAssignSlotApp = { _, _ -> },
                     onSwapSlots = { _, _ -> },
                     onLaunchAllOnTv = { launchedAll = true },
                     onLaunchSlotOnTv = {},
-                    onToggleStandbyDock = {},
+                    onSelectAudioScreen = { chosenAudioSlot = it },
+                    onSetVolume = {},
+                    onToggleMute = {},
+                    onTogglePlayPause = {},
+                    onOpenAudioOutputSwitcher = { openedAudioOutput = true },
                     onRefreshApps = {},
                     onOpenWirelessCastSettings = {},
                     onOpenDeveloperOptions = {},
@@ -142,6 +171,16 @@ class ComposeUiBehaviorTest {
 
         composeRule.onNodeWithText("Launch 2 Apps Side-by-Side on TV").assertIsEnabled().performClick()
         assertTrue(launchedAll)
+
+        // Per-Screen Sound Control card verification
+        composeRule.onNodeWithText("S2: Notes").performScrollTo().performClick()
+        assertEquals(1, chosenAudioSlot)
+
+        composeRule.onNodeWithText("Mute All").performScrollTo().performClick()
+        assertEquals(-1, chosenAudioSlot)
+
+        composeRule.onNodeWithText("Output").performScrollTo().performClick()
+        assertTrue(openedAudioOutput)
     }
 
     @Test
@@ -195,43 +234,64 @@ class ComposeUiBehaviorTest {
     }
 
     @Test
-    fun linkTvTabTriggersDiscoveryAndPairsDiscoveredTv() {
+    fun linkTvTabSelectsCastOptionsConnectsCastRouteAndPairsDiscoveredTv() {
         var scannedWifi = false
         var scannedSubnet = false
+        var chosenCastMode = CastOptionMode.EXTENDED_MULTI_APP
+        var selectedRouteId = ""
         var pairedTv: SamsungTvDevice? = null
         var wokeTv: SamsungTvDevice? = null
+
+        val mockRoute = CastRouteItem(
+            id = "route-samsung-7",
+            name = "[TV] Samsung 7 Series (55)",
+            description = "Miracast / Live Display",
+            isSelected = false
+        )
 
         composeRule.setContent {
             SamsungSecondScreenTheme {
                 LinkTvTab(
                     state = MainUiState(
+                        displayState = SecondScreenState(
+                            availableCastRoutes = listOf(mockRoute)
+                        ),
                         discoveredTvs = listOf(mockTv),
                         localIp = "192.168.1.20"
                     ),
                     onStartService = {},
                     onStopService = {},
+                    onSetCastMode = { chosenCastMode = it },
+                    onSelectCastRoute = { selectedRouteId = it },
+                    onDisconnectCastRoute = {},
                     onScanWifi = { scannedWifi = true },
                     onScanSubnet = { scannedSubnet = true },
                     onAddManualIp = {},
                     onLinkTizenRemote = { pairedTv = it },
                     onWakeTv = { wokeTv = it },
                     onOpenWirelessCastSettings = {},
-                    onOpenDeveloperOptions = {}
+                    onOpenDeveloperOptions = {},
+                    onOpenAudioOutputSwitcher = {}
                 )
             }
         }
 
-        composeRule.onNodeWithText("Scan Wi-Fi").performClick()
+        composeRule.onNodeWithText("Mirror Split").performClick()
+        assertEquals(CastOptionMode.MIRROR_SPLIT, chosenCastMode)
+
+        composeRule.onNodeWithText("Cast").performScrollTo().performClick()
+        assertEquals("route-samsung-7", selectedRouteId)
+
+        composeRule.onNodeWithText("Scan Wi-Fi").performScrollTo().performClick()
         assertTrue(scannedWifi)
 
-        composeRule.onNodeWithText("Deep Scan").performClick()
+        composeRule.onNodeWithText("Deep Scan").performScrollTo().performClick()
         assertTrue(scannedSubnet)
 
-        composeRule.onNodeWithText("Samsung 7 Series (55)").assertIsDisplayed()
-        composeRule.onNodeWithText("Pair").performClick()
+        composeRule.onNodeWithText("Samsung 7 Series (55)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pair").performScrollTo().performClick()
         assertEquals(mockTv, pairedTv)
 
-        // Verify mockTv without wifiMac doesn't render Wake button, and Pair succeeded
         assertEquals(null, wokeTv)
     }
 }
